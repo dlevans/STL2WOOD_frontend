@@ -1,17 +1,37 @@
 # STL2WOOD frontend
 
-React + Vite + three.js page for STL2WOOD: upload a model, size it, pick plywood, and get the
-frame parts, sheets, downloads and a 3D viewer. Backend: https://github.com/dlevans/STL2WOOD_backend
+The page for STL2WOOD (React + Vite + three.js): upload a model, size it, pick plywood, and get
+the frame parts, sheets, downloads and a 3D viewer. It needs the server from
+[STL2WOOD_backend](https://github.com/dlevans/STL2WOOD_backend).
 
-## Run locally
+**Just want to use the app?** On Windows, download the ready-made app from the backend's
+[Releases](https://github.com/dlevans/STL2WOOD_backend/releases/latest). On any system, follow
+[Run from source](https://github.com/dlevans/STL2WOOD_backend#run-from-source-windows-macos-linux)
+in the backend README.
 
-    npm install
-    npm run dev        # http://localhost:5290, forwards /api to the backend on :8000
+## Working on the page (Windows, macOS, Linux)
 
-## Deploy on Render
+You need [Python 3.12](https://www.python.org/downloads/), [Node.js 20+](https://nodejs.org/) and
+[Git](https://git-scm.com/). Clone both repos side by side and use two terminals.
 
-New > Blueprint > this repo (uses `render.yaml`), or New > Static Site with
-build `npm ci && npm run build` and publish directory `dist`.
+Terminal 1, the server (macOS / Linux):
 
-Set `VITE_API_URL` to the backend's URL (no trailing slash). It is read at build time, so
-redeploy after changing it.
+    git clone https://github.com/dlevans/STL2WOOD_backend
+    cd STL2WOOD_backend
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
+    uvicorn app:app --reload --port 8000
+
+On Windows (PowerShell), make and activate the venv with `python -m venv .venv` and
+`.venv\Scripts\Activate.ps1` instead; the other commands are the same.
+
+Terminal 2, the page (all systems):
+
+    git clone https://github.com/dlevans/STL2WOOD_frontend
+    cd STL2WOOD_frontend
+    npm ci
+    npm run dev
+
+Open http://localhost:5290. The page reloads when you edit a file in `src/`, and requests to
+`/api` are forwarded to the server on port 8000.
