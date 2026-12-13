@@ -4,8 +4,9 @@ The page for STL2WOOD (React + Vite + three.js): upload a model, size it, pick p
 the frame parts, sheets, downloads and a 3D viewer. It needs the server from
 [STL2WOOD_backend](https://github.com/dlevans/STL2WOOD_backend).
 
-**Just want to use the app?** On Windows, download the ready-made app from the backend's
-[Releases](https://github.com/dlevans/STL2WOOD_backend/releases/latest). On any system, follow
+**Just want to use the app?** On Windows, download
+[STL2WOOD.exe](https://github.com/dlevans/STL2WOOD_backend/releases/latest/download/STL2WOOD.exe)
+and double-click it. On macOS or Linux, follow
 [Run from source](https://github.com/dlevans/STL2WOOD_backend#run-from-source-windows-macos-linux)
 in the backend README.
 
