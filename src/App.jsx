@@ -18,10 +18,14 @@ const DEFAULTS = {
   up: '+z', forward: '+y', units: 'mm',
   scale_mode: 'dimension', dimension: 'length', target_in: 120, factor: 1,
   plywood: '1/2', thickness: '', slot_clearance: 0.02,
-  station_spacing: 16, rib_spacing: 12, center_rib: true,
+  station_spacing: 16, rib_spacing: 12, center_rib: true, fins: true, adaptive: false, min_spacing: 1,
   skin_inset: 0.125, holes: true, web: 2.5, min_width: 2.5, fill_voids: false,
   sheet: '96x48', sheet_w: 96, sheet_h: 48, margin: 0.5, gap: 0.5, splice_len: 12, strip_h: 25,
+  removed: [],   // [x, y] points seen from above (frame inches); the sections holding them are cut away
 }
+
+const inCell = (c, [x, y]) => x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1
+const sameRemoved = (a = [], b = []) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort())
 
 function UnitPick() {
   const { unit, setUnit } = useContext(UnitCtx)
@@ -122,6 +126,120 @@ function Guide({ length, onUse }) {
   )
 }
 
+// What to buy: search links for the chosen sheet, and a cost estimate from a price the user enters.
+// Neither store has a public price API, so the links open their own search (prices show for the store
+// saved in the browser) and the user types the price they see.
+function sheetQuery(st) {
+  const ply = st.plywood in { '1/8': 1, '1/4': 1, '3/8': 1, '1/2': 1, '5/8': 1, '3/4': 1 } ? `${st.plywood} in.` : `${(+st.thickness).toFixed(3)} in.`
+  const dim = (v) => (v % 12 === 0 ? `${v / 12} ft.` : `${+(+v).toFixed(2)} in.`)
+  const [a, b] = [+st.sheet_w, +st.sheet_h].sort((x, y) => x - y)
+  const kind = a === 60 && b === 60 ? 'baltic birch plywood' : a === 24 && b === 48 ? 'plywood project panel' : 'plywood'
+  return `${ply} x ${dim(a)} x ${dim(b)} ${kind}`
+}
+
+function Materials({ sum }) {
+  const st = sum.settings
+  const key = `fg-price:${st.plywood === 'custom' ? (+st.thickness).toFixed(3) : st.plywood}:${st.sheet_w}x${st.sheet_h}`
+  const [price, setPrice] = useState(() => localStorage.getItem(key) || '')
+  useEffect(() => { setPrice(localStorage.getItem(key) || '') }, [key])
+  const q = sheetQuery(st)
+  const n = sum.sheets
+  const p = parseFloat(price)
+  const money = (v) => v.toLocaleString(undefined, { style: 'currency', currency: 'USD' })
+  return (
+    <div className="card materials">
+      <h3>Materials</h3>
+      <div className="small"><b>{n}</b> sheet{n > 1 ? 's' : ''} of <b>{q}</b></div>
+      <div className="shops">
+        <a className="secondary" target="_blank" rel="noopener noreferrer"
+          href={`https://www.lowes.com/search?searchTerm=${encodeURIComponent(q)}`}>Search Lowe's</a>
+        <a className="secondary" target="_blank" rel="noopener noreferrer"
+          href={`https://www.homedepot.com/s/${encodeURIComponent(q)}`}>Search Home Depot</a>
+      </div>
+      <label className="field price">
+        <span>Price per sheet you found</span>
+        <div className="inp"><em>$</em><input type="number" min="0" step="0.01" value={price} placeholder="e.g. 45.98"
+          onChange={(e) => { setPrice(e.target.value); localStorage.setItem(key, e.target.value) }} /></div>
+      </label>
+      {p > 0 && (
+        <div className="estimate">
+          <div className="bignum">{money(n * p)}</div>
+          <div className="muted small">{n} × {money(p)} before tax · about {money(n * p / Math.max(1, sum.plywood_sqft))} per sq ft of parts.
+            Consider one spare sheet for mistakes.</div>
+        </div>
+      )}
+      <div className="muted small">Prices are for the store picked on each site; set your store there first. Sheets are whole sheets,
+        so the cost covers the offcuts too.</div>
+    </div>
+  )
+}
+
+// Unsupported areas: skin spots too far from any plywood, and a search for settings that reach them
+function Coverage({ cov, has, show, setShow, focus, setFocus, sug, onFind, onUse, s }) {
+  const { unit } = useContext(UnitCtx)
+  if (!cov) return (
+    <div className="card"><h3>Unsupported areas</h3>
+      <div className="muted small">Regenerate this frame to check for areas with no stations or ribs.</div></div>
+  )
+  const busy = sug && (sug.status === 'queued' || sug.status === 'running')
+  const res = sug?.status === 'done' ? sug.summary : null
+  const L = (v) => `${numText(v, unit)} ${unit}`
+  const isCur = (c) => Math.abs(+s.station_spacing - c.station_spacing) < 1e-3 && Math.abs(+s.rib_spacing - c.rib_spacing) < 1e-3
+    && Math.abs(+s.min_width - c.min_width) < 1e-3
+  return (
+    <div className={'card' + (show ? ' covcard' : '')}>
+      <h3>Unsupported areas</h3>
+      {cov.regions.length === 0 ? (
+        <div className="small">Every part of the surface is within {L(cov.threshold)} of a station or rib.</div>
+      ) : (<>
+        <div className="small"><b>{cov.regions.length}</b> area{cov.regions.length > 1 ? 's' : ''} ({cov.unsupported_pct}% of the surface)
+          more than {L(cov.threshold)} from any plywood: the skin has nothing to sit on there.</div>
+        <label className="row"><input type="checkbox" checked={show} disabled={!has} onChange={(e) => setShow(e.target.checked)} /> Show on the model</label>
+        {show && <div className="legend"><i className="ok" /> supported <i className="near" /> getting far <i className="bad" /> unsupported</div>}
+        <div className="regions">
+          {cov.regions.slice(0, 12).map((r, i) => (
+            <button key={i} className={'region' + (focus === r ? ' on' : '')} onClick={() => setFocus(focus === r ? null : r)}>
+              <b>{r.label}</b> <span className="muted">· {numText(r.size[0], unit)} × {numText(r.size[1], unit)} × {numText(r.size[2], unit)} {unit}</span>
+              <span className="why">{r.why}</span>
+            </button>
+          ))}
+          {cov.regions.length > 12 && <div className="muted small">and {cov.regions.length - 12} smaller…</div>}
+        </div>
+      </>)}
+      <button className="secondary" disabled={busy} onClick={onFind}>{busy ? 'Searching…' : 'Find better settings'}</button>
+      {busy && (
+        <div className="progress">
+          <div className="bar"><i style={{ width: `${Math.round((sug.progress || 0) * 100)}%` }} /></div>
+          <span className="muted small">{sug.stage}</span>
+        </div>
+      )}
+      {sug?.status === 'error' && <div className="error small">{sug.error}</div>}
+      {res && (
+        <div className="sugg">
+          <div className="muted small">Tried {res.candidates.length} combinations in {res.seconds}s. Best first; plywood is a rough total before holes.</div>
+          <table>
+            <thead><tr><th>Stations / ribs every</th><th>Smallest piece</th><th>Unsup&shy;ported</th><th>Ply&shy;wood</th><th /></tr></thead>
+            <tbody>
+              {res.candidates.slice(0, 8).concat(res.candidates.slice(8).filter(isCur)).map((c, i) => (
+                <tr key={i} className={c.recommended ? 'hit' : isCur(c) ? 'cur' : ''}>
+                  <td>{numText(c.station_spacing, unit)} / {L(c.rib_spacing)}<small>{c.stations} stations · {c.ribs} ribs{c.local ? ` (${c.local} local)` : ''}</small></td>
+                  <td>{L(c.min_width)}</td>
+                  <td>{c.unsupported_pct}%<small>{c.areas} area{c.areas === 1 ? '' : 's'}</small></td>
+                  <td>{c.plywood_sqft}<small>sq ft</small></td>
+                  <td>{isCur(c) ? <span className="muted small">current</span>
+                    : <button className={c.recommended ? 'primary use' : 'link'} onClick={() => onUse(c)}>Use</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="muted small">"Use" regenerates the frame with those settings. Anything still red after that is usually
+            too thin or too small for plywood at this size (antennas, cables, fine trim).</div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function App() {
   const [model, setModel] = useState(null)
   const [uploading, setUploading] = useState(false)
@@ -141,6 +259,12 @@ export default function App() {
   const [measuring, setMeasuring] = useState(false)
   const [dist, setDist] = useState(null)
   const [clearKey, setClearKey] = useState(0)
+  const [removing, setRemoving] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [cov, setCov] = useState(null)            // coverage.bin: one code per hull triangle
+  const [showCov, setShowCov] = useState(false)
+  const [focus, setFocus] = useState(null)        // an unsupported region to outline
+  const [sug, setSug] = useState(null)            // settings-search job
   const [filter, setFilter] = useState('')
   const [drag, setDrag] = useState(false)
   const fileInput = useRef(null)
@@ -152,7 +276,7 @@ export default function App() {
 
   // ---- upload
   async function upload(file) {
-    setErr(null); setUploading(true); setJob(null); setData(null); setTab('preview')
+    setErr(null); setUploading(true); setJob(null); setData(null); setTab('preview'); setSug(null); setCov(null); setFocus(null)
     try {
       const fd = new FormData()
       fd.append('file', file)
@@ -166,7 +290,7 @@ export default function App() {
       const horiz = ['x', 'y', 'z'].filter((a) => a !== up[1])
       const idx = (a) => 'xyz'.indexOf(a)
       const fwd = horiz.sort((a, b) => e[idx(b)] - e[idx(a)])[0]
-      setS((o) => ({ ...o, up, forward: '+' + fwd }))
+      setS((o) => ({ ...o, up, forward: '+' + fwd, removed: [] }))
       setModel(j)
     } catch (e) {
       setErr(String(e.message || e))
@@ -176,13 +300,30 @@ export default function App() {
   }
 
   // ---- generate + poll
-  async function generate() {
-    setErr(null); setData(null); setSelected(null); setHidden(new Set())
+  const apiSettings = (s) => {
     const body = { ...s }
     body.thickness = s.plywood === 'custom' ? +s.thickness : null
     for (const k of ['target_in', 'factor', 'slot_clearance', 'station_spacing', 'rib_spacing', 'skin_inset', 'web',
-      'min_width', 'sheet_w', 'sheet_h', 'margin', 'gap', 'splice_len', 'strip_h']) body[k] = +s[k]
+      'min_width', 'sheet_w', 'sheet_h', 'margin', 'gap', 'splice_len', 'strip_h', 'min_spacing']) body[k] = +s[k]
     delete body.sheet
+    return body
+  }
+
+  // load a finished frame: parts plus the unsupported-area codes
+  async function loadResults(id) {
+    const d = await (await fetch(`${API}/api/jobs/${id}/files/parts.json`)).json()
+    const cr = await fetch(`${API}/api/jobs/${id}/files/coverage.bin`).catch(() => null)
+    setCov(cr && cr.ok ? new Uint8Array(await cr.arrayBuffer()) : null)
+    setFocus(null)
+    setData(d)
+    setTab('3d')
+  }
+
+  async function generate(over) {
+    const cur = over ? { ...s, ...over } : s
+    if (over) setS(cur)
+    setErr(null); setData(null); setSelected(null); setHidden(new Set()); setRemoving(false); setFocus(null)
+    const body = apiSettings(cur)
     const r = await fetch(`${API}/api/models/${model.id}/jobs`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       // if a frame is already being made from this page, it is stopped and replaced by this one
@@ -191,6 +332,40 @@ export default function App() {
     const j = await r.json()
     if (!r.ok) { setErr(j.detail || 'Could not start'); return }
     setJob({ id: j.job_id, status: 'queued', progress: 0, stage: 'Starting' })
+  }
+
+  // ---- settings search: try nearby spacings and see how much each leaves unsupported
+  async function findSettings() {
+    const r = await fetch(`${API}/api/models/${model.id}/suggest`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: apiSettings(s), replace: sug && (sug.status === 'queued' || sug.status === 'running') ? sug.id : null }),
+    })
+    const j = await r.json()
+    if (!r.ok) { setErr(j.detail || 'Could not start'); return }
+    setSug({ id: j.job_id, status: 'queued', progress: 0, stage: 'Starting' })
+  }
+  useEffect(() => {
+    if (!sug || !(sug.status === 'queued' || sug.status === 'running')) return
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`${API}/api/jobs/${sug.id}`)
+        const j = await r.json()
+        if (!r.ok) throw new Error(j.detail || 'Lost the search')
+        setSug(j)
+      } catch (e) { setSug((o) => ({ ...o, status: 'error', error: String(e.message || e) })) }
+    }, 700)
+    return () => clearTimeout(t)
+  }, [sug])
+
+  // ---- start over: delete the upload and its results on the server, forget the session, reset the page
+  async function startOver() {
+    if (model) await fetch(`${API}/api/models/${model.id}`, { method: 'DELETE' }).catch(() => {})
+    localStorage.removeItem('fg-session')
+    setModel(null); setJob(null); setData(null); setS(DEFAULTS); setTab('preview'); setErr(null)
+    setHidden(new Set()); setSelected(null); setMeasuring(false); setRemoving(false); setDist(null)
+    setShowFrame(true); setShowSkin(true); setSkinOpacity(0.35); setPeel(0); setFilter(''); setConfirmReset(false)
+    setCov(null); setShowCov(false); setFocus(null); setSug(null)
+    if (fileInput.current) fileInput.current.value = ''
   }
 
   async function stop() {
@@ -203,16 +378,32 @@ export default function App() {
   }
 
   // remember the model, settings and job so a refresh picks up where it left off
+  // Only the tab being looked at saves: all tabs share this one slot, and a forgotten background tab
+  // (still showing an old frame) must not overwrite the work in the tab the user is using.
   useEffect(() => {
-    if (model) localStorage.setItem('fg-session', JSON.stringify({ model: model.id, job: job?.id, s }))
+    const save = () => {
+      if (model && document.visibilityState === 'visible')
+        localStorage.setItem('fg-session', JSON.stringify({ model: model.id, job: job?.id, s }))
+    }
+    save()
+    document.addEventListener('visibilitychange', save)
+    return () => document.removeEventListener('visibilitychange', save)
   }, [model, job?.id, s])
   useEffect(() => {
     let saved
     try { saved = JSON.parse(localStorage.getItem('fg-session')) } catch { return }
     if (!saved?.model) return
     ;(async () => {
-      const r = await fetch(`${API}/api/models/${saved.model}`)
-      if (!r.ok) return localStorage.removeItem('fg-session')
+      // forget the session only when the server says the model is gone (404); if the server is still
+      // starting or briefly unreachable, keep trying for a while instead of losing the user's work
+      let r = null
+      for (let i = 0; i < 15; i++) {
+        r = await fetch(`${API}/api/models/${saved.model}`).catch(() => null)
+        if (r && (r.ok || r.status === 404)) break
+        await new Promise((ok) => setTimeout(ok, 1000))
+      }
+      if (r?.status === 404) return localStorage.removeItem('fg-session')
+      if (!r?.ok) return setErr('Could not reach the server. Is the backend running? Refresh to try again.')
       setModel(await r.json())
       if (saved.s) setS((o) => ({ ...o, ...saved.s }))
       if (saved.job) {
@@ -220,8 +411,7 @@ export default function App() {
         if (!jr.ok) return
         const j = await jr.json()
         if (j.status === 'done') {
-          setData(await (await fetch(`${API}/api/jobs/${j.id}/files/parts.json`)).json())
-          setTab('3d')
+          await loadResults(j.id)
         }
         if (j.status !== 'cancelled') setJob(j)
       }
@@ -245,9 +435,7 @@ export default function App() {
         if (!r.ok) throw new Error(j.detail || 'Lost the job')
         setJob(j)
         if (j.status === 'done') {
-          const d = await (await fetch(`${API}/api/jobs/${job.id}/files/parts.json`)).json()
-          setData(d)
-          setTab('3d')
+          await loadResults(job.id)
         }
       } catch (e) {
         setJob((o) => ({ ...o, status: 'error', error: String(e.message || e) }))
@@ -271,6 +459,21 @@ export default function App() {
     .filter((p) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
   const thick = s.plywood === 'custom' ? +s.thickness : { '1/8': 0.118, '1/4': 0.219, '3/8': 0.344, '1/2': 0.469, '5/8': 0.594, '3/4': 0.719 }[s.plywood]
+  const removed = s.removed || []
+  const applied = sum?.settings?.removed || []
+  const removalsPending = !!sum && !sameRemoved(removed, applied)
+  const toggleCell = (c) => setS((o) => {
+    const r = o.removed || []
+    return { ...o, removed: r.some((p) => inCell(c, p)) ? r.filter((p) => !inCell(c, p))
+      : [...r, [+((c.x0 + c.x1) / 2).toFixed(3), +((c.y0 + c.y1) / 2).toFixed(3)]] }
+  })
+  const paintCell = (c, on) => setS((o) => {
+    const r = o.removed || []
+    const has = r.some((p) => inCell(c, p))
+    if (on === has) return o
+    return { ...o, removed: on ? [...r, [+((c.x0 + c.x1) / 2).toFixed(3), +((c.y0 + c.y1) / 2).toFixed(3)]]
+      : r.filter((p) => !inCell(c, p)) }
+  })
   const settingsChanged = sum && JSON.stringify(sum.settings && {
     a: sum.settings.station_spacing, b: sum.settings.rib_spacing, c: sum.settings.thickness, d: sum.settings.up, e: sum.settings.forward,
     f: Math.round(sum.dims[1]),
@@ -302,10 +505,19 @@ export default function App() {
               onDragLeave={() => setDrag(false)}
               onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]) }}>
               {uploading ? 'Uploading…' : model ? <><b>{model.name}</b><br /><span className="muted small">drop another file to replace</span></>
-                : <>Drop a model here or <u>choose a file</u><br /><span className="muted small">STL · OBJ · 3MF · PLY · GLB, up to 100 MB</span></>}
+                : <>Drop a model here or <u>choose a file</u><br /><span className="muted small">STL · OBJ · 3MF · PLY · GLB, up to 512 MB</span></>}
               <input ref={fileInput} type="file" accept=".stl,.obj,.3mf,.ply,.glb,.gltf,.off" hidden
                 onChange={(e) => e.target.files[0] && upload(e.target.files[0])} />
             </div>
+            {model && (
+              <div className="reset">
+                {confirmReset ? (<>
+                  <span className="small">Delete this model and every frame made from it?</span>
+                  <button className="danger" onClick={startOver}>Yes, start over</button>
+                  <button className="link" onClick={() => setConfirmReset(false)}>Cancel</button>
+                </>) : <button className="secondary" onClick={() => setConfirmReset(true)}>Start over</button>}
+              </div>
+            )}
             {model && (
               <div className="muted small info">
                 {model.faces.toLocaleString()} triangles · {model.watertight ? 'watertight' : 'not watertight (handled, may be slower)'}
@@ -363,13 +575,35 @@ export default function App() {
                         help={`slots ${numText(thick + +s.slot_clearance, unit)} ${unit} for ${numText(thick, unit)} ${unit} actual`} />}
                 </div>
                 <div className="two">
-                  <Num label="Stations every" value={s.station_spacing} onChange={set('station_spacing')} min="2" len
+                  <Num label={s.adaptive ? 'Stations every (widest)' : 'Stations every'} value={s.station_spacing} onChange={set('station_spacing')} min="2" len
                     help={planes ? `${planes.stations.length} stations, front to back` : ''} />
-                  <Num label="Ribs every" value={s.rib_spacing} onChange={set('rib_spacing')} min="2" len
+                  <Num label={s.adaptive ? 'Ribs every (widest)' : 'Ribs every'} value={s.rib_spacing} onChange={set('rib_spacing')} min="2" len
                     help={planes ? `${planes.ribs.length} ribs, side to side` : ''} />
                 </div>
+                <label className="row"><input type="checkbox" checked={!!s.adaptive} onChange={(e) => set('adaptive')(e.target.checked)} /> Add stations and ribs where needed</label>
+                {s.adaptive && (() => {
+                  const floor = Math.round((2 * thick + 0.005) * 100) / 100
+                  return (
+                    <div className="adaptive">
+                      <Num label="Closest spacing" value={s.min_spacing} onChange={set('min_spacing')} len
+                        help={+s.min_spacing < floor
+                          ? `${numText(floor, unit)} ${unit} is the closest ${s.plywood === 'custom' ? 'this' : s.plywood + '"'} plywood allows (twice its thickness), so that is used`
+                          : +s.min_spacing >= Math.max(+s.station_spacing, +s.rib_spacing) / 2
+                            ? <b className="bad">should be well under the station/rib spacing above (e.g. {numText(Math.max(floor, Math.max(+s.station_spacing, +s.rib_spacing) / 4), unit)} {unit})</b>
+                            : 'the tightest local spacing allowed'} />
+                      <small className="muted">Like slicer supports: the frame starts at the spacing above, then adds short local stations and
+                        ribs, halving the spacing each round down to the closest spacing, only where the skin would have nothing to sit on
+                        (arms, fins, struts). Local parts may also be smaller than "Skip pieces narrower than".</small>
+                    </div>
+                  )
+                })()}
                 <label className="row"><input type="checkbox" checked={s.center_rib} onChange={(e) => set('center_rib')(e.target.checked)} /> Keel rib on the centreline</label>
+                <label className="row" title="Thin slabs at an angle (engine pylons, fins, struts) are cut as one flat part in their own plane, with tabs that slot into the stations where they meet the model."><input type="checkbox" checked={s.fins !== false} onChange={(e) => set('fins')(e.target.checked)} /> Pylons &amp; fins as flat parts</label>
                 <label className="row"><input type="checkbox" checked={s.holes} onChange={(e) => set('holes')(e.target.checked)} /> Lightening holes</label>
+                {removed.length > 0 && (
+                  <div className="note small">{removed.length} section{removed.length > 1 ? 's' : ''} removed (set in the 3D frame view) ·{' '}
+                    <button className="link" onClick={() => set('removed')([])}>Restore all</button></div>
+                )}
 
                 <Guide length={placed?.dims[1]} onUse={(u) => setS((o) => ({ ...o, ...u }))} />
 
@@ -404,7 +638,7 @@ export default function App() {
                 </details>
               </div>
 
-              <button className="primary big" onClick={generate}>
+              <button className="primary big" onClick={() => generate()}>
                 {running ? 'Restart with these settings' : data ? 'Regenerate with these settings' : 'Generate frame'}
               </button>
               {running && (
@@ -450,7 +684,9 @@ export default function App() {
             {data && tab === '3d' && (
               <Viewer3D skinUrl={fileUrl('hull.stl')} dims={sum.dims} parts={data.parts} thickness={data.thickness}
                 hidden={hidden} showFrame={showFrame} showSkin={showSkin} skinOpacity={skinOpacity} peel={peel}
-                selected={selected} onSelect={setSelected} measuring={measuring} onMeasure={setDist} clearKey={clearKey} />
+                selected={selected} onSelect={setSelected} measuring={measuring} onMeasure={setDist} clearKey={clearKey}
+                cells={data.cells} removing={removing} removed={removed} onToggleCell={toggleCell} onPaintCell={paintCell}
+                coverage={cov} coverageThreshold={sum.coverage?.threshold || 0} showCoverage={showCov} focusRegion={focus} />
             )}
             {data && tab === 'sheets' && (
               <Sheets data={data} selected={selected} onSelect={setSelected} fileUrl={fileUrl} files={sum.files} />
@@ -498,6 +734,7 @@ export default function App() {
               </div>
               {sum.warnings.map((w, i) => <div key={i} className="warn small">{w}</div>)}
             </div>
+            <Materials sum={sum} />
 
             {tab === '3d' && (
               <>
@@ -510,9 +747,31 @@ export default function App() {
                   <label className="slider"><span>Peel back skin</span>
                     <input type="range" min="0" max="1" step="0.01" value={peel} disabled={!showSkin} onChange={(e) => setPeel(+e.target.value)} /></label>
                 </div>
+                <Coverage cov={sum.coverage} has={!!cov} show={showCov} setShow={(v) => { setShowCov(v); if (v) setSkinOpacity((o) => Math.max(o, 0.9)); if (!v) setFocus(null) }}
+                  focus={focus} setFocus={(r) => { setFocus(r); if (r) { setShowCov(true); setShowSkin(true); setSkinOpacity((o) => Math.max(o, 0.9)) } }}
+                  sug={sug} onFind={findSettings} s={s}
+                  onUse={(c) => generate({ station_spacing: c.station_spacing, rib_spacing: c.rib_spacing, min_width: c.min_width })} />
+                <div className={'card' + (removing ? ' measurecard' : '')}>
+                  <h3>Remove sections</h3>
+                  {!data.cells ? <div className="muted small">Regenerate this frame to use delete mode.</div> : (<>
+                    <button className={removing ? 'primary' : 'secondary'}
+                      onClick={() => { setRemoving(!removing); setMeasuring(false); setSelected(null) }}>
+                      {removing ? 'Done picking' : 'Delete mode'}</button>
+                    {removing && <div className="muted small">Point at the model: the bay between the stations and ribs under the
+                      cursor lights up. Click to mark it red, click again to keep it. Drag to orbit as usual; <b>hold Shift and drag</b> to mark many at once (start the stroke on a red one to keep many). Plates between two removed bays are cut away;
+                      plates next to a kept bay stay as its wall.</div>}
+                    {(removed.length > 0 || applied.length > 0) && (
+                      <div className="small">{removed.length} marked
+                        {removalsPending && <> · <span className="muted">not applied yet</span></>}
+                        {removed.length > 0 && <> · <button className="link" onClick={() => set('removed')([])}>Clear</button></>}
+                      </div>
+                    )}
+                    {removalsPending && <button className="primary" onClick={() => generate()}>Apply and regenerate</button>}
+                  </>)}
+                </div>
                 <div className={'card' + (measuring ? ' measurecard' : '')}>
                   <h3>Measure</h3>
-                  <button className={measuring ? 'primary' : 'secondary'} onClick={() => setMeasuring(!measuring)}>
+                  <button className={measuring ? 'primary' : 'secondary'} onClick={() => { setMeasuring(!measuring); setRemoving(false) }}>
                     {measuring ? 'Stop measuring' : 'Measure a distance'}</button>
                   {measuring && (
                     <div className="readout">

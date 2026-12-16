@@ -10,6 +10,8 @@ and double-click it. On macOS or Linux, follow
 [Run from source](https://github.com/dlevans/STL2WOOD_backend#run-from-source-windows-macos-linux)
 in the backend README.
 
+**How to use it:** see the [user guide](docs/USER-GUIDE.md).
+
 ## Working on the page (Windows, macOS, Linux)
 
 You need [Python 3.12](https://www.python.org/downloads/), [Node.js 20+](https://nodejs.org/) and

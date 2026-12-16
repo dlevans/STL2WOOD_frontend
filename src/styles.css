@@ -124,3 +124,36 @@ summary { cursor: pointer; color: #555; font-size: 13px; }
 .guide ul { padding-left: 16px; margin: 4px 0; }
 .guide li { margin: 3px 0; }
 .guide .link { margin: 0; color: #b4561a; font-weight: 600; }
+
+.reset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.reset .secondary { padding: 4px 10px; font-size: 12px; }
+.danger { background: #c62828; color: #fff; border: 0; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.danger:hover { background: #a61f1f; }
+
+.covcard { border: 2px solid #e02424; }
+.legend { display: flex; flex-wrap: wrap; margin: 2px 0 4px; align-items: center; gap: 4px; font-size: 11px; color: #666; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 6px; }
+.legend i:first-child { margin-left: 0; }
+.sugg { overflow-x: auto; }
+.legend .ok { background: #d7dbe0; } .legend .near { background: #f2b33d; } .legend .bad { background: #e02424; }
+.regions { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 8px; max-height: 260px; overflow: auto; }
+.region { text-align: left; background: #fff5f5; border: 1px solid #f3c9c9; border-radius: 6px; padding: 5px 8px; font-size: 12px; cursor: pointer; }
+.region:hover { border-color: #e02424; }
+.region.on { background: #ffe3ea; border-color: #e0115f; }
+.region .why { display: block; color: #8a3b3b; font-size: 11px; margin-top: 2px; }
+.sugg table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin: 6px 0; }
+.sugg th { text-align: left; font-weight: 600; color: #666; padding: 3px 4px; border-bottom: 1px solid #e3e3e3; }
+.sugg td { padding: 3px 4px; border-bottom: 1px solid #f0f0f0; vertical-align: top; }
+.sugg td small { display: block; color: #888; font-size: 10px; }
+.sugg tr.hit { background: #fff1dc; }
+.sugg tr.cur { background: #f2f4f6; }
+.sugg .use { padding: 2px 8px; font-size: 11px; }
+.sugg td:last-child { text-align: right; }
+.adaptive { background: #fbf6ec; border-radius: 8px; padding: 6px 8px; margin: 4px 0 6px; }
+.adaptive small { display: block; margin-top: 4px; line-height: 1.35; }
+.viewer.painting canvas { cursor: cell; }
+.shops { display: flex; gap: 6px; margin: 8px 0; }
+.shops a { flex: 1; color: #333; width: auto; text-align: center; text-decoration: none; padding: 6px 4px; font-size: 12px; }
+.materials .price .inp em { order: -1; margin: 0 4px 0 0; }
+.estimate { margin: 6px 0; }
+.field small .bad { color: #c62828; font-weight: 600; }
