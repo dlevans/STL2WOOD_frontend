@@ -131,7 +131,7 @@ Open the **3D frame** tab.
 The **Unsupported areas** card shows where the skin would have no plywood under it: places too
 far from any station or rib.
 
-> 📷 **Screenshot:** unsupported areas shown in red on the model — `docs/screenshots/07-unsupported.png`
+![unsupported areas shown in red on the model](screenshots/07-unsupported.png)
 
 - Unsupported surface is coloured on the model. The list underneath names each area (for example
   "S3–S4 · R1–R2") with its size and what would fix it. Click an entry to zoom to that area.
@@ -139,7 +139,7 @@ far from any station or rib.
   sizes) and lists the results: how much is still unsupported, and how much plywood each takes.
   The recommended row comes first. Click **Use** on a row to load it, then regenerate.
 
-> 📷 **Screenshot:** the Find better settings table — `docs/screenshots/08-find-settings.png`
+![the Find better settings table](screenshots/08-find-settings.png)
 
 ## 8. Adding stations and ribs where needed
 
@@ -157,8 +157,6 @@ sit on, short local stations and ribs are added, halving the spacing each round 
 closest spacing. They are named after the plate they sit next to (S12.1, R3.1) and shown in their
 own colour under **Added where needed**.
 
-> 📷 **Screenshot:** a model with local stations on an arm — `docs/screenshots/09-adaptive.png`
-
 ## 9. Pylons and fins
 
 Stations and ribs stand straight up, so a thin slab at an angle, such as the pylons holding a
@@ -175,14 +173,14 @@ part in its own plane, the way builders do it:
 
 If a fin can't slot into anything, the warnings say so; glue or screw it in place instead.
 
-> 📷 **Screenshot:** both engine pylons as flat parts — `docs/screenshots/10-pylons.png`
+![both engine pylons as flat parts](screenshots/10-pylons.png)
 
 ## 10. Removing sections (delete mode)
 
 To leave out part of the frame (an open cockpit, a hatch, a hollow you'll fill another way),
 click **Delete mode** on the **Remove sections** card.
 
-> 📷 **Screenshot:** delete mode with sections marked red — `docs/screenshots/11-delete-mode.png`
+![delete mode with sections marked red](screenshots/11-delete-mode.png)
 
 - Point at the model: the bay (the box between two stations and two ribs) under the cursor lights up.
 - **Click** to mark it red; click again to keep it.
@@ -203,7 +201,7 @@ your unit, in feet and inches, and in mm. **Clear** starts a new measurement.
 The **Materials** card shows how many sheets you need, and of what (for example
 "2 sheets of 1/4 in. x 4 ft. x 8 ft. plywood").
 
-> 📷 **Screenshot:** the Materials card with a price filled in — `docs/screenshots/12-materials.png`
+![the Materials card with a price filled in](screenshots/12-materials.png)
 
 - **Search Lowe's** / **Search Home Depot** open the store's own search for that sheet. Set your
   local store on the store's site to see local prices and stock.
@@ -216,7 +214,7 @@ The **Materials** card shows how many sheets you need, and of what (for example
 **Cut sheets** shows every sheet with its parts nested on it. Click a part to find it in the 3D
 view.
 
-> 📷 **Screenshot:** the Cut sheets tab — `docs/screenshots/13-cut-sheets.png`
+![the Cut sheets tab](screenshots/13-cut-sheets.png)
 
 **Files** has everything to download:
 
@@ -239,8 +237,6 @@ view.
 4. Join any split parts with their splice plates (SP-…).
 5. Slot the pylons and fins (FIN…) into their stations.
 6. Check it against the 3D view, then glue.
-
-> 📷 **Screenshot or photo:** a built frame — `docs/screenshots/14-built.png`
 
 ## 15. Troubleshooting
 
