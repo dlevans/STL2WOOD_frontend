@@ -5,7 +5,7 @@ STL2WOOD turns a 3D model into a plywood skeleton you can cut and build: a "waff
 side) that slot together with half-depth joints. You get nested cut sheets as full-size PDFs and
 DXFs, a parts list, and a 3D view of the frame with the model's skin over it.
 
-> 📷 **Screenshot:** the whole app with a finished frame — `docs/screenshots/01-overview.png`
+![the whole app with a finished frame](screenshots/01-overview.png)
 
 **Contents**
 
@@ -43,7 +43,7 @@ you left off.
 Drop a file on **1 · Model**, or click it to pick one. STL, OBJ, 3MF, PLY and GLB work, up to
 512 MB.
 
-> 📷 **Screenshot:** the Model card after an upload — `docs/screenshots/02-upload.png`
+![the Model card after an upload](screenshots/02-upload.png)
 
 - Under the file name you see the triangle count, and a note if the model isn't watertight.
   Models that aren't watertight (most game and print models) still work; they just take longer.
@@ -53,7 +53,7 @@ Drop a file on **1 · Model**, or click it to pick one. STL, OBJ, 3MF, PLY and G
 
 ## 3. Orientation and size
 
-> 📷 **Screenshot:** the Orientation & size card — `docs/screenshots/03-orientation.png`
+![the Orientation & size card](screenshots/03-orientation.png)
 
 - **Up is / Front points to** — which axis of the file is up, and which way the nose points. The
   page guesses; check it on the **Preview** tab. Stations are numbered from the front (S1 is the
@@ -66,7 +66,7 @@ The three boxes underneath show the full-size length, width and height.
 
 ## 4. Frame settings
 
-> 📷 **Screenshot:** the Frame card — `docs/screenshots/04-frame-settings.png`
+![the Frame card](screenshots/04-frame-settings.png)
 
 | Setting | What it does |
 |---|---|
@@ -108,13 +108,13 @@ When it's done, the **Frame** card shows the number of parts and sheets and the 
 plus any warnings (for example ribs that were added through engines, or pieces that were left
 out and why). Read the warnings: they tell you what to change.
 
-> 📷 **Screenshot:** the Frame card with results and a warning — `docs/screenshots/05-results.png`
+![the Frame card with results and a warning](screenshots/05-results.png)
 
 ## 6. The 3D frame view
 
 Open the **3D frame** tab.
 
-> 📷 **Screenshot:** the 3D frame tab with the skin half see-through — `docs/screenshots/06-3d-view.png`
+![the 3D frame tab with the skin half see-through](screenshots/06-3d-view.png)
 
 - **Drag** to orbit, **right-drag** to pan, **scroll** to zoom.
 - **View:** turn the plywood frame and the skin on and off, set the skin's opacity, and use
