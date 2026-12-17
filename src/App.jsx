@@ -8,11 +8,36 @@ const UnitCtx = createContext({ unit: 'in', setUnit: () => {} })
 
 const API = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 
-const PLY = [
-  ['1/8', '1/8"'], ['1/4', '1/4"'], ['3/8', '3/8"'], ['1/2', '1/2"'], ['5/8', '5/8"'], ['3/4', '3/4"'], ['custom', 'Custom'],
-]
+// Sheet materials: key -> [menu label, typical actual thickness (in), card stock?, search words].
+// Card thicknesses vary by brand; measure yours and pick Custom if it differs much.
+const MATERIALS = {
+  '1/8': ['1/8" plywood', 0.118], '1/4': ['1/4" plywood', 0.219], '3/8': ['3/8" plywood', 0.344],
+  '1/2': ['1/2" plywood', 0.469], '5/8': ['5/8" plywood', 0.594], '3/4': ['3/4" plywood', 0.719],
+  poster: ['Poster board, heavy (0.020")', 0.020, true, 'heavy weight poster board'],
+  'poster-std': ['Poster board, regular (0.010")', 0.010, true, 'poster board'],
+  chip: ['Chipboard / mat board (0.055")', 0.055, true, 'chipboard sheets'],
+  corrugated: ['Corrugated cardboard (~1/8")', 0.15, true, 'corrugated cardboard sheets'],
+  'foam-316': ['Foam board, 3/16"', 0.1875, true, '3/16 in. foam board'],
+  'foam-12': ['Foam board, 1/2"', 0.5, true, '1/2 in. foam board'],
+}
+const PLY = [...Object.entries(MATERIALS).map(([k, v]) => [k, v[0]]), ['custom', 'Custom thickness']]
+const isCard = (st) => !!MATERIALS[st.plywood]?.[2] || (st.plywood === 'custom' && +st.thickness < 0.1)
+const thickOf = (st) => (st.plywood === 'custom' ? +st.thickness : MATERIALS[st.plywood]?.[1] ?? 0.469)
+const matName = (st) => (st.plywood === 'custom' ? `${(+st.thickness).toFixed(3)}" sheet`
+  : MATERIALS[st.plywood][2] ? MATERIALS[st.plywood][0].replace(/ \(.*\)$/, '').toLowerCase() : `${st.plywood}" plywood`)
+// closest station/rib spacing the engine takes (pipeline.min_spacing)
+const minSpacing = (st) => (st.plywood in MATERIALS && !MATERIALS[st.plywood][2] ? 2 : Math.max(0.5, 4 * thickOf(st)))
 const SHEETS = { '96x48': [96, 48, '4 × 8 ft (2440 × 1220 mm)'], '60x60': [60, 60, '5 × 5 ft Baltic birch'],
-  '48x48': [48, 48, '4 × 4 ft'], '48x24': [48, 24, '2 × 4 ft project panel'], custom: [null, null, 'Custom'] }
+  '48x48': [48, 48, '4 × 4 ft'], '48x24': [48, 24, '2 × 4 ft project panel'],
+  '40x32': [40, 32, '32 × 40" foam board / mat board'], '30x20': [30, 20, '20 × 30" foam board'],
+  '28x22': [28, 22, '22 × 28" poster board'], '24x12': [24, 12, '12 × 24" laser / cutter bed'],
+  '17x11': [17, 11, '11 × 17" tabloid'], '12x12': [12, 12, '12 × 12" cutting mat'],
+  '11x8.5': [11, 8.5, '8.5 × 11" letter'], custom: [null, null, 'Custom'] }
+// what to switch to when changing between plywood and card (only if the current value is the other family's default)
+const FAMILY = {
+  wood: { sheet: '96x48', sheet_w: 96, sheet_h: 48, slot_clearance: 0.02, web: 2.5, min_width: 2.5, margin: 0.5, gap: 0.5, splice_len: 12 },
+  card: { sheet: '28x22', sheet_w: 28, sheet_h: 22, slot_clearance: 0.005, web: 0.4, min_width: 0.3, margin: 0.25, gap: 0.125, splice_len: 2 },
+}
 
 const DEFAULTS = {
   up: '+z', forward: '+y', units: 'mm',
@@ -76,6 +101,8 @@ function Sel({ label, value, onChange, options, help }) {
 
 // Rules of thumb for first-try settings, by overall length (inches)
 const SIZE_GUIDE = [
+  { max: 12, size: 'up to 1 ft (miniature)', st: '3/4–1"', rib: '1/2–3/4"', ply: 'heavy poster board', use: { station_spacing: 1, rib_spacing: 0.75, plywood: 'poster', min_width: 0.3, web: 0.4, slot_clearance: 0.005, skin_inset: 0.03, sheet: '28x22', sheet_w: 28, sheet_h: 22, margin: 0.25, gap: 0.125, splice_len: 2 }, note: 'card' },
+  { max: 24, size: 'up to 2 ft', st: '2"', rib: '1.5"', ply: '3/16" foam board or chipboard', use: { station_spacing: 2, rib_spacing: 1.5, plywood: 'foam-316', min_width: 0.9, web: 0.75, slot_clearance: 0.01, skin_inset: 0.03, sheet: '30x20', sheet_w: 30, sheet_h: 20, margin: 0.25, gap: 0.125, splice_len: 4 }, note: 'card' },
   { max: 36, size: '2 ft × 1 ft', st: '3–4"', rib: '2–3"', ply: '1/8"–1/4"', use: { station_spacing: 4, rib_spacing: 3, plywood: '1/4', min_width: 1.25 } },
   { max: 72, size: '4 ft × 2 ft', st: '6"', rib: '4–5"', ply: '1/4"', use: { station_spacing: 6, rib_spacing: 5, plywood: '1/4', min_width: 1.25 } },
   { max: 132, size: '8 ft × 4 ft', st: '10–12"', rib: '8–10"', ply: '3/8"–1/2"', use: { station_spacing: 12, rib_spacing: 10, plywood: '3/8', min_width: 1.75 } },
@@ -117,8 +144,12 @@ function Guide({ length, onUse }) {
         <li><b>Small features set the spacing, not overall size.</b> Engines, pods and fins need at least two stations
           through them, so keep station spacing at or below half the length of the smallest part you care about.
           Ribs are added through engines and pods automatically.</li>
-        <li><b>Plywood by size:</b> 1/4" up to about 4–5 ft, 3/8"–1/2" up to about 15 ft, 1/2"–3/4" beyond.</li>
-        <li><b>Smallest piece:</b> keep "Skip pieces narrower than" at about 5× the plywood (1.25" for 1/4", 2.5" for 1/2").</li>
+        <li><b>Material by size:</b> poster board up to about 1 ft, foam board or chipboard up to about 2 ft, 1/4" plywood up
+          to about 4–5 ft, 3/8"–1/2" up to about 15 ft, 1/2"–3/4" beyond.</li>
+        <li><b>Card and foam board:</b> measure the board (calipers, or a stack of 10 sheets) and use Custom if it differs from
+          the listed thickness. Keep slot clearance small (0.005" for poster board, 0.01" for foam board) so the slots grip.</li>
+        <li><b>Smallest piece:</b> keep "Skip pieces narrower than" at about 5× the plywood (1.25" for 1/4", 2.5" for 1/2");
+          for card, about 1/4–3/8" for poster board and 1" for foam board.</li>
         <li><b>Curves need closer stations.</b> If noses, domes or intakes look faceted in the 3D view, drop station spacing by about 25%.</li>
         <li>If something is missing, check the warnings after generating. They say what was left out and why.</li>
       </ul>
@@ -130,9 +161,10 @@ function Guide({ length, onUse }) {
 // Neither store has a public price API, so the links open their own search (prices show for the store
 // saved in the browser) and the user types the price they see.
 function sheetQuery(st) {
-  const ply = st.plywood in { '1/8': 1, '1/4': 1, '3/8': 1, '1/2': 1, '5/8': 1, '3/4': 1 } ? `${st.plywood} in.` : `${(+st.thickness).toFixed(3)} in.`
-  const dim = (v) => (v % 12 === 0 ? `${v / 12} ft.` : `${+(+v).toFixed(2)} in.`)
   const [a, b] = [+st.sheet_w, +st.sheet_h].sort((x, y) => x - y)
+  if (isCard(st)) return `${+a.toFixed(2)} x ${+b.toFixed(2)} ${MATERIALS[st.plywood]?.[3] || 'poster board'}`
+  const ply = MATERIALS[st.plywood] ? `${st.plywood} in.` : `${(+st.thickness).toFixed(3)} in.`
+  const dim = (v) => (v % 12 === 0 ? `${v / 12} ft.` : `${+(+v).toFixed(2)} in.`)
   const kind = a === 60 && b === 60 ? 'baltic birch plywood' : a === 24 && b === 48 ? 'plywood project panel' : 'plywood'
   return `${ply} x ${dim(a)} x ${dim(b)} ${kind}`
 }
@@ -151,13 +183,15 @@ function Materials({ sum }) {
       <h3>Materials</h3>
       <div className="small"><b>{n}</b> sheet{n > 1 ? 's' : ''} of <b>{q}</b></div>
       <div className="shops">
-        <a className="secondary" target="_blank" rel="noopener noreferrer"
-          href={`https://www.lowes.com/search?searchTerm=${encodeURIComponent(q)}`}>Search Lowe's</a>
-        <a className="secondary" target="_blank" rel="noopener noreferrer"
-          href={`https://www.homedepot.com/s/${encodeURIComponent(q)}`}>Search Home Depot</a>
+        {(isCard(st) ? [['Target', `https://www.target.com/s?searchTerm=${encodeURIComponent(q)}`],
+          ['Michaels', `https://www.michaels.com/search?q=${encodeURIComponent(q)}`],
+          ['Amazon', `https://www.amazon.com/s?k=${encodeURIComponent(q)}`]]
+          : [["Lowe's", `https://www.lowes.com/search?searchTerm=${encodeURIComponent(q)}`],
+            ['Home Depot', `https://www.homedepot.com/s/${encodeURIComponent(q)}`]]).map(([n, u]) => (
+          <a key={n} className="secondary" target="_blank" rel="noopener noreferrer" href={u}>Search {n}</a>))}
       </div>
       <label className="field price">
-        <span>Price per sheet you found</span>
+        <span>Price per sheet you found{isCard(st) ? ' (packs: divide by the count)' : ''}</span>
         <div className="inp"><em>$</em><input type="number" min="0" step="0.01" value={price} placeholder="e.g. 45.98"
           onChange={(e) => { setPrice(e.target.value); localStorage.setItem(key, e.target.value) }} /></div>
       </label>
@@ -216,7 +250,7 @@ function Coverage({ cov, has, show, setShow, focus, setFocus, sug, onFind, onUse
       {sug?.status === 'error' && <div className="error small">{sug.error}</div>}
       {res && (
         <div className="sugg">
-          <div className="muted small">Tried {res.candidates.length} combinations in {res.seconds}s. Best first; plywood is a rough total before holes.</div>
+          <div className="muted small">Tried {res.candidates.length} combinations in {res.seconds}s. Best first; material is a rough total before holes.</div>
           <table>
             <thead><tr><th>Stations / ribs every</th><th>Smallest piece</th><th>Unsup&shy;ported</th><th>Ply&shy;wood</th><th /></tr></thead>
             <tbody>
@@ -458,7 +492,7 @@ export default function App() {
   const list = (data?.parts || [])
     .filter((p) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-  const thick = s.plywood === 'custom' ? +s.thickness : { '1/8': 0.118, '1/4': 0.219, '3/8': 0.344, '1/2': 0.469, '5/8': 0.594, '3/4': 0.719 }[s.plywood]
+  const thick = thickOf(s)
   const removed = s.removed || []
   const applied = sum?.settings?.removed || []
   const removalsPending = !!sum && !sameRemoved(removed, applied)
@@ -485,10 +519,10 @@ export default function App() {
       <header>
         <div>
           <div className="eyebrow">Frame Generator</div>
-          <h1>Turn a 3D model into a plywood skeleton</h1>
+          <h1>Turn a 3D model into a plywood (or poster board) skeleton</h1>
           <p className="lede">
-            Upload a model (STL, OBJ, 3MF, PLY, GLB), scale it up to full size, and get a waffle frame of interlocking
-            plywood stations and ribs: slotted joints, splice plates where parts are too big for a sheet, lightening
+            Upload a model (STL, OBJ, 3MF, PLY, GLB), scale it to any size, from a desktop miniature in poster board or
+            foam board to a full-size plywood sculpture, and get a waffle frame of interlocking stations and ribs: slotted joints, splice plates where parts are too big for a sheet, lightening
             holes, nested cut sheets as full-size PDFs and DXFs, and a 3D preview with the skin on.
           </p>
         </div>
@@ -568,16 +602,28 @@ export default function App() {
               <div className="card">
                 <h3>3 · Frame</h3>
                 <div className="two">
-                  <Sel label="Plywood" value={s.plywood} onChange={set('plywood')} options={PLY} />
+                  <Sel label="Material" value={s.plywood} onChange={(v) => setS((o) => {
+                    const n = { ...o, plywood: v }
+                    const [was, now] = [isCard(o) ? 'card' : 'wood', isCard(n) ? 'card' : 'wood']
+                    if (was === now) return n
+                    // swap in the other family's defaults, but keep anything the user changed
+                    for (const [k, d] of Object.entries(FAMILY[now])) if (k !== 'sheet_w' && k !== 'sheet_h' && String(o[k]) === String(FAMILY[was][k])) {
+                      n[k] = d
+                      if (k === 'sheet') Object.assign(n, { sheet_w: FAMILY[now].sheet_w, sheet_h: FAMILY[now].sheet_h })
+                    }
+                    if (now === 'card' && +o.skin_inset === 0.125) n.skin_inset = 0.03
+                    if (now === 'wood' && +o.skin_inset === 0.03) n.skin_inset = 0.125
+                    return n
+                  })} options={PLY} />
                   {s.plywood === 'custom'
                     ? <Num label="Actual thickness" value={s.thickness} onChange={set('thickness')} len />
                     : <Num label="Slot clearance" value={s.slot_clearance} onChange={set('slot_clearance')} step="0.005" len
                         help={`slots ${numText(thick + +s.slot_clearance, unit)} ${unit} for ${numText(thick, unit)} ${unit} actual`} />}
                 </div>
                 <div className="two">
-                  <Num label={s.adaptive ? 'Stations every (widest)' : 'Stations every'} value={s.station_spacing} onChange={set('station_spacing')} min="2" len
+                  <Num label={s.adaptive ? 'Stations every (widest)' : 'Stations every'} value={s.station_spacing} onChange={set('station_spacing')} min={minSpacing(s)} len
                     help={planes ? `${planes.stations.length} stations, front to back` : ''} />
-                  <Num label={s.adaptive ? 'Ribs every (widest)' : 'Ribs every'} value={s.rib_spacing} onChange={set('rib_spacing')} min="2" len
+                  <Num label={s.adaptive ? 'Ribs every (widest)' : 'Ribs every'} value={s.rib_spacing} onChange={set('rib_spacing')} min={minSpacing(s)} len
                     help={planes ? `${planes.ribs.length} ribs, side to side` : ''} />
                 </div>
                 <label className="row"><input type="checkbox" checked={!!s.adaptive} onChange={(e) => set('adaptive')(e.target.checked)} /> Add stations and ribs where needed</label>
@@ -587,7 +633,7 @@ export default function App() {
                     <div className="adaptive">
                       <Num label="Closest spacing" value={s.min_spacing} onChange={set('min_spacing')} len
                         help={+s.min_spacing < floor
-                          ? `${numText(floor, unit)} ${unit} is the closest ${s.plywood === 'custom' ? 'this' : s.plywood + '"'} plywood allows (twice its thickness), so that is used`
+                          ? `${numText(floor, unit)} ${unit} is the closest ${s.plywood === 'custom' ? 'this sheet' : matName(s)} allows (twice its thickness), so that is used`
                           : +s.min_spacing >= Math.max(+s.station_spacing, +s.rib_spacing) / 2
                             ? <b className="bad">should be well under the station/rib spacing above (e.g. {numText(Math.max(floor, Math.max(+s.station_spacing, +s.rib_spacing) / 4), unit)} {unit})</b>
                             : 'the tightest local spacing allowed'} />
@@ -731,7 +777,7 @@ export default function App() {
               </div>
               <div className="muted small">
                 {sum.stations} stations · {sum.ribs} ribs · {sum.joints} slot joints · {sum.splices} splice plates ·
-                {' '}{sum.utilization}% of the plywood used · made in {sum.seconds}s
+                {' '}{sum.utilization}% of the sheets used · made in {sum.seconds}s
               </div>
               {sum.warnings.map((w, i) => <div key={i} className="warn small">{w}</div>)}
             </div>
