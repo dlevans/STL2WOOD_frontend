@@ -2,6 +2,46 @@ import React, { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
+import { orientRows, fmtLen } from './geometry.js'
+
+// name of the file's own axis that a frame direction came from, e.g. [0, -1, 0] -> '-Y'
+function axisName(v) {
+  const i = v.findIndex((c) => Math.abs(c) > 0.5)
+  return (v[i] > 0 ? '+' : '-') + 'XYZ'[i]
+}
+
+// text that always faces the camera; h = height in scene inches
+function label(text, h, { color = '#1f2937', bg = 'rgba(255,255,255,0.85)', bold = true } = {}) {
+  const px = 64, pad = 14
+  const c = document.createElement('canvas'), x = c.getContext('2d')
+  const font = `${bold ? '700 ' : ''}${px}px system-ui, sans-serif`
+  x.font = font
+  const w = Math.ceil(x.measureText(text).width) + pad * 2
+  c.width = w; c.height = px + pad * 2
+  x.font = font
+  if (bg) {
+    x.fillStyle = bg
+    x.beginPath(); x.roundRect(0, 0, c.width, c.height, 18); x.fill()
+  }
+  x.fillStyle = color; x.textBaseline = 'middle'; x.textAlign = 'center'
+  x.fillText(text, c.width / 2, c.height / 2 + 2)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }))
+  sp.scale.set((h * c.width) / c.height, h, 1)
+  sp.renderOrder = 20
+  return sp
+}
+
+const OVERLAYS = [
+  ['axes', 'X Y Z axes'],
+  ['dims', 'Length / width / height'],
+  ['ends', 'Front / back'],
+]
+function loadOverlays() {
+  try { return { axes: true, dims: true, ends: true, ...JSON.parse(localStorage.getItem('fg-overlays') || '{}') } }
+  catch { return { axes: true, dims: true, ends: true } }
+}
 
 export const GROUPS = {
   stations: { label: 'Stations', color: '#c8a06a' },
@@ -39,7 +79,14 @@ export default function Viewer3D({
   selected = null, onSelect = () => {}, measuring = false, onMeasure = () => {}, clearKey = 0,
   cells = null, removing = false, removed = [], onToggleCell = () => {}, onPaintCell = () => {},
   coverage = null, coverageThreshold = 0, showCoverage = false, focusRegion = null,
+  up = null, forward = null, unit = 'in',
 }) {
+  const [overlays, setOverlays] = React.useState(loadOverlays)
+  const toggleOverlay = (k) => setOverlays((o) => {
+    const n = { ...o, [k]: !o[k] }
+    localStorage.setItem('fg-overlays', JSON.stringify(n))
+    return n
+  })
   const mount = useRef(null)
   const st = useRef({})
 
@@ -91,6 +138,9 @@ export default function Viewer3D({
 
     const planeGroup = new THREE.Group()
     root.add(planeGroup)
+    // ground markings: axes, dimensions, front/back (built by the overlay effect below)
+    const marks = { axes: new THREE.Group(), dims: new THREE.Group(), ends: new THREE.Group() }
+    for (const g of Object.values(marks)) root.add(g)
 
     // grid cells (bays between stations and ribs) for delete mode
     const cellGroup = new THREE.Group()
@@ -329,7 +379,7 @@ export default function Viewer3D({
     const loop = () => { controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(loop) }
     loop()
 
-    st.current = { ...st.current, meshes, mats, selMat, frame, skin, skinMat, clip, planeGroup, fitView,
+    st.current = { ...st.current, meshes, mats, selMat, frame, skin, skinMat, clip, planeGroup, marks, fitView,
       clearMeasure, cellGroup, paintCells, paintCoverage, focusBox, root, camera, controls, lastDims: null }
     return () => {
       cancelAnimationFrame(raf)
@@ -387,6 +437,80 @@ export default function Viewer3D({
     if (st.current.lastDims !== key) { fitView(dims); st.current.lastDims = key }
   }, [skinMatrix, dims, skinUrl, parts])
 
+  // ground markings. Frame coordinates: +x = right, +y = front, +z = up; the model's rear is at
+  // y = 0 and its bottom at z = 0. Axis names are the file's own, so they match "Up is" / "Front points to".
+  useEffect(() => {
+    const { marks } = st.current
+    for (const g of Object.values(marks)) {
+      g.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose() })
+      g.clear()
+    }
+    const [W, L, H] = dims
+    const R = Math.max(W, L, H)
+    const off = Math.max(R * 0.06, 0.75)            // how far outside the model the markings sit
+    const th = Math.max(R * 0.035, 0.4)             // label height
+    const z0 = 0.05
+    const line = (pts, color, group, dashed = false) => {
+      const geo = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(...p)))
+      const mat = dashed
+        ? new THREE.LineDashedMaterial({ color, dashSize: R / 60, gapSize: R / 90, depthTest: false, transparent: true })
+        : new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })
+      const l = new THREE.Line(geo, mat)
+      if (dashed) l.computeLineDistances()
+      l.renderOrder = 15
+      group.add(l)
+    }
+    const put = (sp, p, group) => { sp.position.set(...p); group.add(sp) }
+
+    // --- axes: arrows from the back-left corner of the footprint
+    const rows = up && forward ? orientRows(up, forward) : null
+    const names = rows ? rows.map(axisName) : ['+X', '+Y', '+Z']
+    const ox = -W / 2 - off, oy = -off
+    const al = Math.max(R * 0.18, 2)
+    const axisDefs = [
+      [[1, 0, 0], '#d62828', `${names[0]}  (right)`],
+      [[0, 1, 0], '#2a9d3f', `${names[1]}  (front)`],
+      [[0, 0, 1], '#1d5fd6', `${names[2]}  (up)`],
+    ]
+    for (const [d, color, text] of axisDefs) {
+      const arrow = new THREE.ArrowHelper(new THREE.Vector3(...d), new THREE.Vector3(ox, oy, z0), al, color, al * 0.18, al * 0.09)
+      arrow.traverse((o) => { if (o.material) { o.material.depthTest = false; o.material.transparent = true } o.renderOrder = 15 })
+      marks.axes.add(arrow)
+      put(label(text, th * 0.8, { color }), [ox + d[0] * al * 1.2, oy + d[1] * al * 1.2, z0 + d[2] * al * 1.15], marks.axes)
+    }
+
+    // --- dimensions: footprint outline, then length along the right side, width across the front,
+    // height up the back-right corner
+    const dc = '#374151'
+    line([[-W / 2, 0, z0], [W / 2, 0, z0], [W / 2, L, z0], [-W / 2, L, z0], [-W / 2, 0, z0]], '#6b7280', marks.dims, true)
+    const tick = th * 0.35
+    const dimLine = (a, b, n, text, lp) => {
+      line([a, b], dc, marks.dims)
+      for (const p of [a, b]) line([p.map((v, i) => v - n[i] * tick), p.map((v, i) => v + n[i] * tick)], dc, marks.dims)
+      put(label(text, th * 0.75, { color: dc }), lp, marks.dims)
+    }
+    const xr = W / 2 + off, yf = L + off
+    line([[W / 2, 0, z0], [xr, 0, z0]], '#9ca3af', marks.dims); line([[W / 2, L, z0], [xr, L, z0]], '#9ca3af', marks.dims)
+    dimLine([xr, 0, z0], [xr, L, z0], [1, 0, 0], `Length ${fmtLen(L, unit)}  (front ↔ back, ${names[1].slice(1)})`, [xr + th * 0.4, L / 2, z0 + th * 0.6])
+    line([[-W / 2, L, z0], [-W / 2, yf, z0]], '#9ca3af', marks.dims); line([[W / 2, L, z0], [W / 2, yf, z0]], '#9ca3af', marks.dims)
+    dimLine([-W / 2, yf, z0], [W / 2, yf, z0], [0, 1, 0], `Width ${fmtLen(W, unit)}  (side ↔ side, ${names[0].slice(1)})`, [0, yf + th * 0.4, z0 + th * 0.6])
+    dimLine([xr, -off, 0], [xr, -off, H], [1, 0, 0], `Height ${fmtLen(H, unit)}  (${names[2].slice(1)})`, [xr + th * 0.3, -off, H / 2])
+    line([[W / 2, 0, H], [xr, -off, H]], '#9ca3af', marks.dims, true)
+
+    // --- front / back
+    const ec = '#b45309'
+    put(label('FRONT', th * 1.3, { color: '#fff', bg: '#d97706' }), [0, L + off * 2.6, z0 + th * 0.7], marks.ends)
+    put(label('BACK', th * 1.3, { color: '#fff', bg: '#4b5563' }), [0, -off * 2.6, z0 + th * 0.7], marks.ends)
+    // a chevron on the ground just past the nose, pointing forward
+    const cw = Math.min(W * 0.25, R * 0.08)
+    line([[-cw, L + off * 1.1, z0], [0, L + off * 1.1 + cw * 0.7, z0], [cw, L + off * 1.1, z0]], ec, marks.ends)
+  }, [dims, up, forward, unit, skinUrl, parts])
+
+  useEffect(() => {
+    const { marks } = st.current
+    for (const [k, g] of Object.entries(marks)) g.visible = !!overlays[k]
+  }, [overlays, skinUrl, parts, cells])
+
   // station / rib plane overlay for the preview
   useEffect(() => {
     const { planeGroup } = st.current
@@ -441,6 +565,11 @@ export default function Viewer3D({
 
   return (
     <div className={'viewer' + (measuring || removing ? ' measuring' : '')} ref={mount}>
+      <div className="overlays" onPointerDown={(e) => e.stopPropagation()}>
+        {OVERLAYS.map(([k, text]) => (
+          <label key={k}><input type="checkbox" checked={!!overlays[k]} onChange={() => toggleOverlay(k)} /> {text}</label>
+        ))}
+      </div>
       <div className="hint">
         {removing
           ? (hoverCell ? `${hoverCell.label} · click to ${removed.some(([x, y]) => x > hoverCell.x0 && x < hoverCell.x1 && y > hoverCell.y0 && y < hoverCell.y1) ? 'keep' : 'remove'} this section`

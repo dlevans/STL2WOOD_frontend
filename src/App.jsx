@@ -679,14 +679,15 @@ export default function App() {
             )}
             {model && tab === 'preview' && placed && (
               <Viewer3D skinUrl={`${API}/api/models/${model.id}/preview.stl`} skinMatrix={placed.matrix}
-                dims={placed.dims} planes={planes} skinOpacity={0.85} />
+                dims={placed.dims} planes={planes} skinOpacity={0.85} up={s.up} forward={s.forward} unit={unit} />
             )}
             {data && tab === '3d' && (
               <Viewer3D skinUrl={fileUrl('hull.stl')} dims={sum.dims} parts={data.parts} thickness={data.thickness}
                 hidden={hidden} showFrame={showFrame} showSkin={showSkin} skinOpacity={skinOpacity} peel={peel}
                 selected={selected} onSelect={setSelected} measuring={measuring} onMeasure={setDist} clearKey={clearKey}
                 cells={data.cells} removing={removing} removed={removed} onToggleCell={toggleCell} onPaintCell={paintCell}
-                coverage={cov} coverageThreshold={sum.coverage?.threshold || 0} showCoverage={showCov} focusRegion={focus} />
+                coverage={cov} coverageThreshold={sum.coverage?.threshold || 0} showCoverage={showCov} focusRegion={focus}
+                up={sum.settings?.up} forward={sum.settings?.forward} unit={unit} />
             )}
             {data && tab === 'sheets' && (
               <Sheets data={data} selected={selected} onSelect={setSelected} fileUrl={fileUrl} files={sum.files} />
