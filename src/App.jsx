@@ -8,35 +8,73 @@ const UnitCtx = createContext({ unit: 'in', setUnit: () => {} })
 
 const API = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 
-// Sheet materials: key -> [menu label, typical actual thickness (in), card stock?, search words].
-// Card thicknesses vary by brand; measure yours and pick Custom if it differs much.
+// Sheet materials. Card thicknesses vary by brand; measure yours and pick Custom if it differs much.
+//   label, thickness (in), card stock?, shopping search words, the sheet sizes it is sold in,
+//   and the starting settings applied when it is picked (card ones tested on a 1 ft model).
+const CARD_SHEETS = ['24x12', '12x12']        // cutter beds, offered with every card stock
 const MATERIALS = {
-  '1/8': ['1/8" plywood', 0.118], '1/4': ['1/4" plywood', 0.219], '3/8': ['3/8" plywood', 0.344],
-  '1/2': ['1/2" plywood', 0.469], '5/8': ['5/8" plywood', 0.594], '3/4': ['3/4" plywood', 0.719],
-  poster: ['Poster board, heavy (0.020")', 0.020, true, 'heavy weight poster board'],
-  'poster-std': ['Poster board, regular (0.010")', 0.010, true, 'poster board'],
-  chip: ['Chipboard / mat board (0.055")', 0.055, true, 'chipboard sheets'],
-  corrugated: ['Corrugated cardboard (~1/8")', 0.15, true, 'corrugated cardboard sheets'],
-  'foam-316': ['Foam board, 3/16"', 0.1875, true, '3/16 in. foam board'],
-  'foam-12': ['Foam board, 1/2"', 0.5, true, '1/2 in. foam board'],
+  '1/8': { label: '1/8" plywood', t: 0.118, sheets: ['48x24', '48x48', '60x60', '96x48'],
+    start: { station_spacing: 4, rib_spacing: 3, min_width: 0.75, web: 1, slot_clearance: 0.01, skin_inset: 0.0625, splice_len: 6, min_spacing: 0.5 } },
+  '1/4': { label: '1/4" plywood', t: 0.219, sheets: ['96x48', '48x24', '48x48', '60x60'],
+    start: { station_spacing: 6, rib_spacing: 5, min_width: 1.25, web: 1.5, slot_clearance: 0.02, skin_inset: 0.125, splice_len: 8, min_spacing: 1 } },
+  '3/8': { label: '3/8" plywood', t: 0.344, sheets: ['96x48', '48x24', '48x48', '60x60'],
+    start: { station_spacing: 12, rib_spacing: 10, min_width: 1.75, web: 2, slot_clearance: 0.02, skin_inset: 0.125, splice_len: 10, min_spacing: 1 } },
+  '1/2': { label: '1/2" plywood', t: 0.469, sheets: ['96x48', '48x24', '48x48', '60x60'],
+    start: { station_spacing: 16, rib_spacing: 12, min_width: 2.5, web: 2.5, slot_clearance: 0.02, skin_inset: 0.125, splice_len: 12, min_spacing: 1 } },
+  '5/8': { label: '5/8" plywood', t: 0.594, sheets: ['96x48', '48x48', '60x60'],
+    start: { station_spacing: 18, rib_spacing: 14, min_width: 3, web: 3, slot_clearance: 0.025, skin_inset: 0.125, splice_len: 14, min_spacing: 1.5 } },
+  '3/4': { label: '3/4" plywood', t: 0.719, sheets: ['96x48', '48x48', '60x60'],
+    start: { station_spacing: 18, rib_spacing: 14, min_width: 3.5, web: 3, slot_clearance: 0.025, skin_inset: 0.125, splice_len: 16, min_spacing: 1.5 } },
+  poster: { label: 'Poster board, heavy', t: 0.020, card: true, shop: 'heavy weight poster board', sheets: ['28x22', '22x14', '14x11'],
+    start: { station_spacing: 1, rib_spacing: 0.75, min_width: 0.3, web: 0.4, slot_clearance: 0.005, skin_inset: 0.03, splice_len: 2, min_spacing: 0.25 } },
+  'poster-std': { label: 'Poster board, regular', t: 0.010, card: true, shop: 'poster board', sheets: ['28x22', '22x14', '14x11'],
+    start: { station_spacing: 1, rib_spacing: 0.75, min_width: 0.3, web: 0.4, slot_clearance: 0.003, skin_inset: 0.03, splice_len: 2, min_spacing: 0.25 } },
+  chip: { label: 'Chipboard / mat board', t: 0.055, card: true, shop: 'chipboard sheets', sheets: ['28x22', '40x32', '17x11', '11x8.5'],
+    start: { station_spacing: 1.25, rib_spacing: 1, min_width: 0.35, web: 0.5, slot_clearance: 0.005, skin_inset: 0.03, splice_len: 2, min_spacing: 0.3 } },
+  corrugated: { label: 'Corrugated cardboard', t: 0.15, card: true, shop: 'corrugated cardboard sheets', sheets: ['36x24', '48x40', '24x18'],
+    start: { station_spacing: 2, rib_spacing: 1.5, min_width: 0.6, web: 0.75, slot_clearance: 0.01, skin_inset: 0.03, splice_len: 3, min_spacing: 0.4 } },
+  'foam-316': { label: 'Foam board, 3/16"', t: 0.1875, card: true, shop: '3/16 in. foam board', sheets: ['30x20', '40x32', '20x16', '14x11'],
+    start: { station_spacing: 1.5, rib_spacing: 1.25, min_width: 0.4, web: 0.6, slot_clearance: 0.01, skin_inset: 0.03, splice_len: 3, min_spacing: 0.4 } },
+  'foam-12': { label: 'Foam board, 1/2"', t: 0.5, card: true, shop: '1/2 in. foam board', sheets: ['40x32', '30x20', '60x40'],
+    start: { station_spacing: 3, rib_spacing: 2.5, min_width: 1, web: 1, slot_clearance: 0.015, skin_inset: 0.0625, splice_len: 6, min_spacing: 1 } },
 }
-const PLY = [...Object.entries(MATERIALS).map(([k, v]) => [k, v[0]]), ['custom', 'Custom thickness']]
-const isCard = (st) => !!MATERIALS[st.plywood]?.[2] || (st.plywood === 'custom' && +st.thickness < 0.1)
-const thickOf = (st) => (st.plywood === 'custom' ? +st.thickness : MATERIALS[st.plywood]?.[1] ?? 0.469)
-const matName = (st) => (st.plywood === 'custom' ? `${(+st.thickness).toFixed(3)}" sheet`
-  : MATERIALS[st.plywood][2] ? MATERIALS[st.plywood][0].replace(/ \(.*\)$/, '').toLowerCase() : `${st.plywood}" plywood`)
-// closest station/rib spacing the engine takes (pipeline.min_spacing)
-const minSpacing = (st) => (st.plywood in MATERIALS && !MATERIALS[st.plywood][2] ? 2 : Math.max(0.5, 4 * thickOf(st)))
 const SHEETS = { '96x48': [96, 48, '4 × 8 ft (2440 × 1220 mm)'], '60x60': [60, 60, '5 × 5 ft Baltic birch'],
   '48x48': [48, 48, '4 × 4 ft'], '48x24': [48, 24, '2 × 4 ft project panel'],
-  '40x32': [40, 32, '32 × 40" foam board / mat board'], '30x20': [30, 20, '20 × 30" foam board'],
-  '28x22': [28, 22, '22 × 28" poster board'], '24x12': [24, 12, '12 × 24" laser / cutter bed'],
-  '17x11': [17, 11, '11 × 17" tabloid'], '12x12': [12, 12, '12 × 12" cutting mat'],
-  '11x8.5': [11, 8.5, '8.5 × 11" letter'], custom: [null, null, 'Custom'] }
-// what to switch to when changing between plywood and card (only if the current value is the other family's default)
-const FAMILY = {
-  wood: { sheet: '96x48', sheet_w: 96, sheet_h: 48, slot_clearance: 0.02, web: 2.5, min_width: 2.5, margin: 0.5, gap: 0.5, splice_len: 12 },
-  card: { sheet: '28x22', sheet_w: 28, sheet_h: 22, slot_clearance: 0.005, web: 0.4, min_width: 0.3, margin: 0.25, gap: 0.125, splice_len: 2 },
+  '60x40': [60, 40, '40 × 60"'], '48x40': [48, 40, '40 × 48"'], '40x32': [40, 32, '32 × 40"'], '36x24': [36, 24, '24 × 36"'],
+  '30x20': [30, 20, '20 × 30"'], '28x22': [28, 22, '22 × 28" (standard poster board)'], '24x18': [24, 18, '18 × 24"'],
+  '22x14': [22, 14, '14 × 22" (half sheet)'], '20x16': [20, 16, '16 × 20"'], '17x11': [17, 11, '11 × 17"'],
+  '14x11': [14, 11, '11 × 14"'], '11x8.5': [11, 8.5, '8.5 × 11" (letter)'],
+  '24x12': [24, 12, '12 × 24" laser / cutter bed'], '12x12': [12, 12, '12 × 12" cutting mat'], custom: [null, null, 'Custom'] }
+const sheetIn = (k) => `${SHEETS[k][1]} × ${SHEETS[k][0]}"`
+// menu text: what it is, how thick, what size it comes in
+const PLY = [...Object.entries(MATERIALS).map(([k, m]) => [k,
+  `${m.label} · ${m.card ? m.t.toFixed(3).replace(/^0/, '') + '" thick · ' : ''}${m.card ? sheetIn(m.sheets[0]) + ' sheets' : '4 × 8 ft sheets'}`]),
+  ['custom', 'Custom thickness']]
+const isCard = (st) => !!MATERIALS[st.plywood]?.card || (st.plywood === 'custom' && +st.thickness < 0.1)
+const thickOf = (st) => (st.plywood === 'custom' ? +st.thickness : MATERIALS[st.plywood]?.t ?? 0.469)
+const matName = (st) => (st.plywood === 'custom' ? `${(+st.thickness).toFixed(3)}" sheet`
+  : MATERIALS[st.plywood].card ? MATERIALS[st.plywood].label.toLowerCase() : `${st.plywood}" plywood`)
+// closest station/rib spacing the engine takes (pipeline.min_spacing)
+const minSpacing = (st) => (MATERIALS[st.plywood] && !MATERIALS[st.plywood].card ? 2 : Math.max(0.5, 4 * thickOf(st)))
+// sheet sizes to offer for a material: its own first, then (for card) cutter beds; the current one is always kept
+const sheetsFor = (st) => {
+  const m = MATERIALS[st.plywood]
+  const ks = m ? [...m.sheets, ...(m.card ? CARD_SHEETS : [])] : Object.keys(SHEETS).filter((k) => k !== 'custom')
+  return [...new Set([...ks, ...(st.sheet in SHEETS && st.sheet !== 'custom' ? [st.sheet] : []), 'custom'])]
+}
+// picking a material: its starting settings, and its usual sheet if the current one isn't sold in it
+const applyMaterial = (o, v) => {
+  const m = MATERIALS[v]
+  const n = { ...o, plywood: v }
+  if (!m) return n
+  Object.assign(n, m.start)
+  const card = !!m.card
+  Object.assign(n, card ? { margin: 0.25, gap: 0.125 } : { margin: 0.5, gap: 0.5 })
+  if (!m.sheets.includes(o.sheet) && !(card && CARD_SHEETS.includes(o.sheet))) {
+    const k = m.sheets[0]
+    Object.assign(n, { sheet: k, sheet_w: SHEETS[k][0], sheet_h: SHEETS[k][1] })
+  }
+  return n
 }
 
 const DEFAULTS = {
@@ -102,7 +140,7 @@ function Sel({ label, value, onChange, options, help }) {
 // Rules of thumb for first-try settings, by overall length (inches)
 const SIZE_GUIDE = [
   { max: 12, size: 'up to 1 ft (miniature)', st: '3/4–1"', rib: '1/2–3/4"', ply: 'heavy poster board', use: { station_spacing: 1, rib_spacing: 0.75, plywood: 'poster', min_width: 0.3, web: 0.4, slot_clearance: 0.005, skin_inset: 0.03, sheet: '28x22', sheet_w: 28, sheet_h: 22, margin: 0.25, gap: 0.125, splice_len: 2 }, note: 'card' },
-  { max: 24, size: 'up to 2 ft', st: '2"', rib: '1.5"', ply: '3/16" foam board or chipboard', use: { station_spacing: 2, rib_spacing: 1.5, plywood: 'foam-316', min_width: 0.9, web: 0.75, slot_clearance: 0.01, skin_inset: 0.03, sheet: '30x20', sheet_w: 30, sheet_h: 20, margin: 0.25, gap: 0.125, splice_len: 4 }, note: 'card' },
+  { max: 24, size: 'up to 2 ft', st: '2"', rib: '1.5"', ply: '3/16" foam board or chipboard', use: { station_spacing: 2, rib_spacing: 1.5, plywood: 'foam-316', min_width: 0.6, web: 0.75, slot_clearance: 0.01, skin_inset: 0.03, sheet: '30x20', sheet_w: 30, sheet_h: 20, margin: 0.25, gap: 0.125, splice_len: 4 }, note: 'card' },
   { max: 36, size: '2 ft × 1 ft', st: '3–4"', rib: '2–3"', ply: '1/8"–1/4"', use: { station_spacing: 4, rib_spacing: 3, plywood: '1/4', min_width: 1.25 } },
   { max: 72, size: '4 ft × 2 ft', st: '6"', rib: '4–5"', ply: '1/4"', use: { station_spacing: 6, rib_spacing: 5, plywood: '1/4', min_width: 1.25 } },
   { max: 132, size: '8 ft × 4 ft', st: '10–12"', rib: '8–10"', ply: '3/8"–1/2"', use: { station_spacing: 12, rib_spacing: 10, plywood: '3/8', min_width: 1.75 } },
@@ -121,7 +159,7 @@ function Guide({ length, onUse }) {
     <details className="guide">
       <summary>Spacing guide: what settings to start with</summary>
       <p className="small">A good first try is about <b>8 stations along the length</b> and <b>4–6 ribs across</b>.
-        {row >= 0 && <> Your model is {ftin(length)} long, so start with the highlighted row.</>}</p>
+        {row >= 0 && <> Your model is {ftin(length)} at its longest, so start with the highlighted row.</>}</p>
       <table>
         <thead><tr><th>Size (long × wide)</th><th>Stations every</th><th>Ribs every</th><th>Plywood</th><th /></tr></thead>
         <tbody>
@@ -162,7 +200,7 @@ function Guide({ length, onUse }) {
 // saved in the browser) and the user types the price they see.
 function sheetQuery(st) {
   const [a, b] = [+st.sheet_w, +st.sheet_h].sort((x, y) => x - y)
-  if (isCard(st)) return `${+a.toFixed(2)} x ${+b.toFixed(2)} ${MATERIALS[st.plywood]?.[3] || 'poster board'}`
+  if (isCard(st)) return `${+a.toFixed(2)} x ${+b.toFixed(2)} ${MATERIALS[st.plywood]?.shop || 'poster board'}`
   const ply = MATERIALS[st.plywood] ? `${st.plywood} in.` : `${(+st.thickness).toFixed(3)} in.`
   const dim = (v) => (v % 12 === 0 ? `${v / 12} ft.` : `${+(+v).toFixed(2)} in.`)
   const kind = a === 60 && b === 60 ? 'baltic birch plywood' : a === 24 && b === 48 ? 'plywood project panel' : 'plywood'
@@ -303,6 +341,7 @@ export default function App() {
   const [drag, setDrag] = useState(false)
   const fileInput = useRef(null)
   const set = (k) => (v) => setS((o) => ({ ...o, [k]: v }))
+  const [matNote, setMatNote] = useState(null)   // material just picked: say what its starting settings are
 
   const placed = useMemo(() => (model ? modelTransform(model, s) : null), [model, s])
   const planes = useMemo(() => (placed ? planesFor(placed.dims, s) : null), [placed, s])
@@ -602,24 +641,28 @@ export default function App() {
               <div className="card">
                 <h3>3 · Frame</h3>
                 <div className="two">
-                  <Sel label="Material" value={s.plywood} onChange={(v) => setS((o) => {
-                    const n = { ...o, plywood: v }
-                    const [was, now] = [isCard(o) ? 'card' : 'wood', isCard(n) ? 'card' : 'wood']
-                    if (was === now) return n
-                    // swap in the other family's defaults, but keep anything the user changed
-                    for (const [k, d] of Object.entries(FAMILY[now])) if (k !== 'sheet_w' && k !== 'sheet_h' && String(o[k]) === String(FAMILY[was][k])) {
-                      n[k] = d
-                      if (k === 'sheet') Object.assign(n, { sheet_w: FAMILY[now].sheet_w, sheet_h: FAMILY[now].sheet_h })
-                    }
-                    if (now === 'card' && +o.skin_inset === 0.125) n.skin_inset = 0.03
-                    if (now === 'wood' && +o.skin_inset === 0.03) n.skin_inset = 0.125
-                    return n
-                  })} options={PLY} />
+                  <Sel label="Material" value={s.plywood} onChange={(v) => { setS((o) => applyMaterial(o, v)); setMatNote(v) }} options={PLY} />
                   {s.plywood === 'custom'
                     ? <Num label="Actual thickness" value={s.thickness} onChange={set('thickness')} len />
                     : <Num label="Slot clearance" value={s.slot_clearance} onChange={set('slot_clearance')} step="0.005" len
                         help={`slots ${numText(thick + +s.slot_clearance, unit)} ${unit} for ${numText(thick, unit)} ${unit} actual`} />}
                 </div>
+                  <Sel label="Sheet size" value={s.sheet} onChange={(v) => setS((o) => ({ ...o, sheet: v,
+                    ...(SHEETS[v][0] ? { sheet_w: SHEETS[v][0], sheet_h: SHEETS[v][1] } : {}) }))}
+                    options={sheetsFor(s).map((k) => [k, SHEETS[k][2]])} />
+                  {s.sheet === 'custom' && (
+                    <div className="two">
+                      <Num label="Sheet width" value={s.sheet_w} onChange={set('sheet_w')} len />
+                      <Num label="Sheet height" value={s.sheet_h} onChange={set('sheet_h')} len />
+                    </div>
+                  )}
+                {matNote && MATERIALS[matNote] && s.plywood === matNote && (
+                  <div className="note small">Starting settings for {MATERIALS[matNote].label.toLowerCase()}: stations every {numText(MATERIALS[matNote].start.station_spacing, unit)} {unit},
+                    ribs every {numText(MATERIALS[matNote].start.rib_spacing, unit)} {unit}, pieces down to {numText(MATERIALS[matNote].start.min_width, unit)} {unit},
+                    {' '}{numText(MATERIALS[matNote].start.slot_clearance, unit)} {unit} slot clearance, on {SHEETS[s.sheet]?.[2] || 'custom'} sheets.
+                    {MATERIALS[matNote].card ? ' Tuned on a 1 ft model; for bigger ones see the spacing guide below.' : ''}
+                    {' '}<button className="link" onClick={() => setMatNote(null)}>OK</button></div>
+                )}
                 <div className="two">
                   <Num label={s.adaptive ? 'Stations every (widest)' : 'Stations every'} value={s.station_spacing} onChange={set('station_spacing')} min={minSpacing(s)} len
                     help={planes ? `${planes.stations.length} stations, front to back` : ''} />
@@ -651,19 +694,10 @@ export default function App() {
                     <button className="link" onClick={() => set('removed')([])}>Restore all</button></div>
                 )}
 
-                <Guide length={placed?.dims[1]} onUse={(u) => setS((o) => ({ ...o, ...u }))} />
+                <Guide length={placed ? Math.max(...placed.dims) : 0} onUse={(u) => setS((o) => ({ ...(u.plywood !== o.plywood ? applyMaterial(o, u.plywood) : o), ...u }))} />
 
                 <details>
                   <summary>More settings</summary>
-                  <Sel label="Sheet size" value={s.sheet} onChange={(v) => setS((o) => ({ ...o, sheet: v,
-                    ...(SHEETS[v][0] ? { sheet_w: SHEETS[v][0], sheet_h: SHEETS[v][1] } : {}) }))}
-                    options={Object.entries(SHEETS).map(([k, v]) => [k, v[2]])} />
-                  {s.sheet === 'custom' && (
-                    <div className="two">
-                      <Num label="Sheet width" value={s.sheet_w} onChange={set('sheet_w')} len />
-                      <Num label="Sheet height" value={s.sheet_h} onChange={set('sheet_h')} len />
-                    </div>
-                  )}
                   <div className="two">
                     <Num label="Skin allowance" value={s.skin_inset} onChange={set('skin_inset')} step="0.0625" len
                       help="frame sits this far inside the surface" />
