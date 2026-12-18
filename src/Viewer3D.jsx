@@ -71,6 +71,8 @@ function partGeometry(part, thickness) {
   skinMatrix  optional column-major 4x4 taking the STL into frame inches (preview); identity otherwise
   dims        [W, L, H] in inches of the placed model
   parts       frame parts (results) or null (preview)
+  objects     separate bodies in the skin STL [{id, start, count}] (faces, in order) or null
+  goneObjects ids of the removed ones: hidden, or shown red while pickingObjects
   planes      {stations: [y], ribs: [x]} overlay (preview) or null
 */
 export default function Viewer3D({
@@ -79,6 +81,7 @@ export default function Viewer3D({
   selected = null, onSelect = () => {}, measuring = false, onMeasure = () => {}, clearKey = 0,
   cells = null, removing = false, removed = [], onToggleCell = () => {}, onPaintCell = () => {},
   coverage = null, coverageThreshold = 0, showCoverage = false, focusRegion = null,
+  objects = null, goneObjects = [], pickingObjects = false, litObject = null, onToggleObject = () => {},
   up = null, forward = null, unit = 'in',
 }) {
   const [overlays, setOverlays] = React.useState(loadOverlays)
@@ -202,8 +205,43 @@ export default function Viewer3D({
     new STLLoader().load(skinUrl, (geo) => {
       geo.computeVertexNormals()
       skin.geometry = geo
+      st.current.paintObjects?.()
       st.current.paintCoverage?.()
     })
+
+    // separate objects in the file: each is a run of faces, drawn with its own material
+    const objMats = [skinMat,
+      new THREE.MeshStandardMaterial({ color: '#d62828', roughness: 0.6, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }),
+      new THREE.MeshStandardMaterial({ color: '#ff8a1a', roughness: 0.6, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: '#ff4d4d', roughness: 0.6, side: THREE.DoubleSide })]
+    let hoverObj = null
+    const paintObjects = () => {
+      const { objects: objs, goneObjects: gone = [], pickingObjects: picking, litObject: lit } = st.current
+      const geo = skin.geometry
+      geo.clearGroups()
+      const last = objs?.length ? objs[objs.length - 1] : null
+      const fit = last && geo.getAttribute('position')?.count === (last.start + last.count) * 3
+      if (!fit || (!picking && !gone.length)) { skin.material = skinMat; return }
+      skin.material = objMats
+      const isGone = new Set(gone)
+      let run = null                          // neighbouring objects that look the same share one draw
+      for (const o of objs) {
+        const g = isGone.has(o.id), h = picking && (o.id === hoverObj || o.id === lit)
+        const mat = g ? (picking ? (h ? 3 : 1) : -1) : h ? 2 : 0
+        if (run && run.mat === mat) run.count += o.count
+        else {
+          if (run && run.mat >= 0) geo.addGroup(run.start * 3, run.count * 3, run.mat)
+          run = { start: o.start, count: o.count, mat }
+        }
+      }
+      if (run && run.mat >= 0) geo.addGroup(run.start * 3, run.count * 3, run.mat)
+    }
+    const pickObject = () => {
+      const hit = ray.intersectObject(skin, false)[0]
+      if (!hit) return null
+      const o = (st.current.objects || []).find((o) => hit.faceIndex >= o.start && hit.faceIndex < o.start + o.count)
+      return o ? o.id : null
+    }
 
     // unsupported-area heat map: one code per hull triangle (quarter inches to the nearest plywood)
     const C_OK = new THREE.Color('#d7dbe0'), C_NEAR = new THREE.Color('#f2b33d'), C_BAD = new THREE.Color('#e02424'),
@@ -322,6 +360,11 @@ export default function Viewer3D({
       const r = renderer.domElement.getBoundingClientRect()
       mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
       ray.setFromCamera(mouse, camera)
+      if (st.current.pickingObjects) {
+        const id = pickObject()
+        if (id != null) st.current.onToggleObject(id)
+        return
+      }
       if (st.current.removing) {
         const c = pickCell()
         if (c) st.current.onToggleCell(c)
@@ -344,12 +387,17 @@ export default function Viewer3D({
     }
     let moveRaf = 0
     const onMove = (e) => {
-      if (!st.current.removing || moveRaf) return
+      if (!(st.current.removing || st.current.pickingObjects) || moveRaf) return
       moveRaf = requestAnimationFrame(() => {
         moveRaf = 0
         const r = renderer.domElement.getBoundingClientRect()
         mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
         ray.setFromCamera(mouse, camera)
+        if (st.current.pickingObjects) {
+          const id = e.buttons ? hoverObj : pickObject()
+          if (id !== hoverObj) { hoverObj = id; paintObjects(); st.current.onHoverObject?.(id) }
+          return
+        }
         const c = paint ? pickCell() : e.buttons ? hoverCell : pickCell()
         if (paint) stroke(c)
         if (c !== hoverCell) {
@@ -359,7 +407,10 @@ export default function Viewer3D({
         }
       })
     }
-    const onLeave = () => { hoverCell = null; paintCells(); st.current.onHoverCell?.(null) }
+    const onLeave = () => {
+      hoverCell = null; paintCells(); st.current.onHoverCell?.(null)
+      if (hoverObj != null) { hoverObj = null; paintObjects(); st.current.onHoverObject?.(null) }
+    }
     renderer.domElement.addEventListener('pointerdown', onDown)
     renderer.domElement.addEventListener('pointerup', onUp)
     renderer.domElement.addEventListener('pointermove', onMove)
@@ -380,7 +431,7 @@ export default function Viewer3D({
     loop()
 
     st.current = { ...st.current, meshes, mats, selMat, frame, skin, skinMat, clip, planeGroup, marks, fitView,
-      clearMeasure, cellGroup, paintCells, paintCoverage, focusBox, root, camera, controls, lastDims: null }
+      clearMeasure, cellGroup, paintCells, paintCoverage, paintObjects, focusBox, root, camera, controls, lastDims: null }
     return () => {
       cancelAnimationFrame(raf)
       cancelAnimationFrame(moveRaf)
@@ -397,6 +448,12 @@ export default function Viewer3D({
     Object.assign(st.current, { coverage, coverageThreshold, showCoverage })
     st.current.paintCoverage()
   }, [coverage, coverageThreshold, showCoverage, skinUrl, parts])
+
+  const [hoverObject, setHoverObject] = React.useState(null)
+  useEffect(() => {
+    Object.assign(st.current, { objects, goneObjects, pickingObjects, litObject, onToggleObject, onHoverObject: setHoverObject })
+    st.current.paintObjects()
+  }, [objects, goneObjects, pickingObjects, litObject, onToggleObject, skinUrl, parts])
 
   // outline a region and turn the camera to it, keeping the same viewing direction
   useEffect(() => {
@@ -564,14 +621,17 @@ export default function Viewer3D({
   useEffect(() => { st.current.clearMeasure?.() }, [clearKey])
 
   return (
-    <div className={'viewer' + (measuring || removing ? ' measuring' : '')} ref={mount}>
+    <div className={'viewer' + (measuring || removing || pickingObjects ? ' measuring' : '')} ref={mount}>
       <div className="overlays" onPointerDown={(e) => e.stopPropagation()}>
         {OVERLAYS.map(([k, text]) => (
           <label key={k}><input type="checkbox" checked={!!overlays[k]} onChange={() => toggleOverlay(k)} /> {text}</label>
         ))}
       </div>
       <div className="hint">
-        {removing
+        {pickingObjects
+          ? (hoverObject != null ? `Object ${hoverObject + 1} · click to ${goneObjects.includes(hoverObject) ? 'keep' : 'remove'} it`
+            : 'Remove objects: drag to orbit · click an object to mark it (red) or keep it')
+          : removing
           ? (hoverCell ? `${hoverCell.label} · click to ${removed.some(([x, y]) => x > hoverCell.x0 && x < hoverCell.x1 && y > hoverCell.y0 && y < hoverCell.y1) ? 'keep' : 'remove'} this section`
             : 'Delete mode: drag to orbit · click a section to mark it (red) or keep it · hold Shift and drag to mark many at once (start on a red one to keep many)')
           : measuring

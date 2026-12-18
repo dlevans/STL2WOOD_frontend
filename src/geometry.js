@@ -18,6 +18,15 @@ export function orientRows(up, forward) {
   return [cross(f, u), f, u]
 }
 
+// The model without its removed objects: bounds are those of what is left.
+export function keptModel(info, removed = []) {
+  if (!removed.length || !info.objects?.length) return info
+  const kept = info.objects.filter((o) => !removed.includes(o.id))
+  if (!kept.length) return info
+  const pick = (end, fn) => [0, 1, 2].map((i) => kept.reduce((v, o) => fn(v, o.bounds[end][i]), kept[0].bounds[end][i]))
+  return { ...info, bounds: [pick(0, Math.min), pick(1, Math.max)] }
+}
+
 // Full transform source -> frame inches, plus the resulting dimensions.
 export function modelTransform(info, s) {
   const R = orientRows(s.up, s.forward)

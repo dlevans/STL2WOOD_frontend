@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import Viewer3D, { GROUPS } from './Viewer3D.jsx'
 import Sheets from './Sheets.jsx'
 import { printTemplate } from './print.js'
-import { AXES, modelTransform, planes as planesFor, ftin, LEN_UNITS, toUnit, fromUnit, numText, fmtLen } from './geometry.js'
+import { AXES, keptModel, modelTransform, planes as planesFor, ftin, LEN_UNITS, toUnit, fromUnit, numText, fmtLen } from './geometry.js'
 
 const UnitCtx = createContext({ unit: 'in', setUnit: () => {} })
 
@@ -84,6 +84,7 @@ const DEFAULTS = {
   station_spacing: 16, rib_spacing: 12, center_rib: true, fins: true, adaptive: false, min_spacing: 1,
   skin_inset: 0.125, holes: true, web: 2.5, min_width: 2.5, fill_voids: false,
   sheet: '96x48', sheet_w: 96, sheet_h: 48, margin: 0.5, gap: 0.5, splice_len: 12, strip_h: 25,
+  removed_objects: [],   // separate bodies in the file to leave out (ids from model.objects)
   removed: [],   // [x, y] points seen from above (frame inches); the sections holding them are cut away
 }
 
@@ -343,13 +344,18 @@ export default function App() {
   const set = (k) => (v) => setS((o) => ({ ...o, [k]: v }))
   const [matNote, setMatNote] = useState(null)   // material just picked: say what its starting settings are
 
-  const placed = useMemo(() => (model ? modelTransform(model, s) : null), [model, s])
+  const [picking, setPicking] = useState(false)  // choosing which separate objects of the file to leave out
+  const [litObject, setLitObject] = useState(null)
+  const goneObjects = s.removed_objects || []
+  const placed = useMemo(() => (model ? modelTransform(keptModel(model, s.removed_objects), s) : null), [model, s])
+  // while picking, the whole file stays put so the view doesn't jump with every click
+  const pickPlaced = useMemo(() => (model && picking ? modelTransform(model, s) : null), [model, s, picking])
   const planes = useMemo(() => (placed ? planesFor(placed.dims, s) : null), [placed, s])
   const fileUrl = (name) => `${API}/api/jobs/${job?.id}/files/${name}`
 
   // ---- upload
   async function upload(file) {
-    setErr(null); setUploading(true); setJob(null); setData(null); setTab('preview'); setSug(null); setCov(null); setFocus(null)
+    setErr(null); setUploading(true); setPicking(false); setJob(null); setData(null); setTab('preview'); setSug(null); setCov(null); setFocus(null)
     try {
       const fd = new FormData()
       fd.append('file', file)
@@ -363,7 +369,7 @@ export default function App() {
       const horiz = ['x', 'y', 'z'].filter((a) => a !== up[1])
       const idx = (a) => 'xyz'.indexOf(a)
       const fwd = horiz.sort((a, b) => e[idx(b)] - e[idx(a)])[0]
-      setS((o) => ({ ...o, up, forward: '+' + fwd, removed: [] }))
+      setS((o) => ({ ...o, up, forward: '+' + fwd, removed: [], removed_objects: [] }))
       setModel(j)
     } catch (e) {
       setErr(String(e.message || e))
@@ -395,7 +401,7 @@ export default function App() {
   async function generate(over) {
     const cur = over ? { ...s, ...over } : s
     if (over) setS(cur)
-    setErr(null); setData(null); setSelected(null); setHidden(new Set()); setRemoving(false); setFocus(null)
+    setErr(null); setData(null); setPicking(false); setSelected(null); setHidden(new Set()); setRemoving(false); setFocus(null)
     const body = apiSettings(cur)
     const r = await fetch(`${API}/api/models/${model.id}/jobs`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -435,7 +441,7 @@ export default function App() {
     if (model) await fetch(`${API}/api/models/${model.id}`, { method: 'DELETE' }).catch(() => {})
     localStorage.removeItem('fg-session')
     setModel(null); setJob(null); setData(null); setS(DEFAULTS); setTab('preview'); setErr(null)
-    setHidden(new Set()); setSelected(null); setMeasuring(false); setRemoving(false); setDist(null)
+    setHidden(new Set()); setSelected(null); setMeasuring(false); setRemoving(false); setPicking(false); setDist(null)
     setShowFrame(true); setShowSkin(true); setSkinOpacity(0.35); setPeel(0); setFilter(''); setConfirmReset(false)
     setCov(null); setShowCov(false); setFocus(null); setSug(null)
     if (fileInput.current) fileInput.current.value = ''
@@ -535,6 +541,12 @@ export default function App() {
   const removed = s.removed || []
   const applied = sum?.settings?.removed || []
   const removalsPending = !!sum && !sameRemoved(removed, applied)
+  // Leaving objects out moves and rescales what is left, so sections marked in the old frame no longer fit
+  const setGoneObjects = (fn) => setS((o) => {
+    const next = fn(o.removed_objects || [])
+    return next.length >= model.objects.length ? o : { ...o, removed_objects: next, removed: [] }
+  })
+  const toggleObject = (id) => setGoneObjects((r) => (r.includes(id) ? r.filter((i) => i !== id) : [...r, id]))
   const toggleCell = (c) => setS((o) => {
     const r = o.removed || []
     return { ...o, removed: r.some((p) => inCell(c, p)) ? r.filter((p) => !inCell(c, p))
@@ -549,8 +561,8 @@ export default function App() {
   })
   const settingsChanged = sum && JSON.stringify(sum.settings && {
     a: sum.settings.station_spacing, b: sum.settings.rib_spacing, c: sum.settings.thickness, d: sum.settings.up, e: sum.settings.forward,
-    f: Math.round(sum.dims[1]),
-  }) !== JSON.stringify({ a: +s.station_spacing, b: +s.rib_spacing, c: thick, d: s.up, e: s.forward, f: Math.round(placed?.dims[1] || 0) })
+    f: Math.round(sum.dims[1]), g: [...(sum.settings.removed_objects || [])].sort(),
+  }) !== JSON.stringify({ a: +s.station_spacing, b: +s.rib_spacing, c: thick, d: s.up, e: s.forward, f: Math.round(placed?.dims[1] || 0), g: [...goneObjects].sort() })
 
   return (
     <UnitCtx.Provider value={{ unit, setUnit }}>
@@ -594,7 +606,33 @@ export default function App() {
             {model && (
               <div className="muted small info">
                 {model.faces.toLocaleString()} triangles · {model.watertight ? 'watertight' : 'not watertight (handled, may be slower)'}
-                {model.bodies > 1 ? ` · ${model.bodies} separate pieces` : ''}
+                {model.bodies > 1 ? ` · ${model.bodies} separate objects` : ''}
+              </div>
+            )}
+            {model?.objects?.length > 1 && (
+              <div className="objects">
+                <button className={picking ? 'primary' : 'secondary'}
+                  onClick={() => { setPicking(!picking); setLitObject(null); if (!picking) setTab('preview') }}>
+                  {picking ? 'Done picking' : 'Remove objects'}</button>
+                {goneObjects.length > 0 && (
+                  <div className="small">{goneObjects.length} of {model.objects.length} removed ·{' '}
+                    <button className="link" onClick={() => setGoneObjects(() => [])}>Restore all</button></div>
+                )}
+                {picking && (<>
+                  <div className="muted small">Click an object in the preview (a display base, a stand) to leave it out of the frame.
+                    It turns red; click again to keep it. The size you set applies to what is left.</div>
+                  <div className="objlist" onMouseLeave={() => setLitObject(null)}>
+                    {model.objects.slice(0, 50).map((o) => (
+                      <label key={o.id} className={'row' + (goneObjects.includes(o.id) ? ' gone' : '')} onMouseEnter={() => setLitObject(o.id)}>
+                        <input type="checkbox" checked={!goneObjects.includes(o.id)} onChange={() => toggleObject(o.id)} />
+                        Object {o.id + 1}
+                        <span className="muted">{[0, 1, 2].map((i) => +(o.bounds[1][i] - o.bounds[0][i]).toPrecision(3)).join(' × ')}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="muted small">Largest first; sizes are X × Y × Z in the file's own units.
+                    {model.objects.length > 50 && ` ${model.objects.length - 50} smaller ones are not listed; click them in the preview.`}</div>
+                </>)}
               </div>
             )}
           </div>
@@ -758,8 +796,10 @@ export default function App() {
               </div>
             )}
             {model && tab === 'preview' && placed && (
-              <Viewer3D skinUrl={`${API}/api/models/${model.id}/preview.stl`} skinMatrix={placed.matrix}
-                dims={placed.dims} planes={planes} skinOpacity={0.85} up={s.up} forward={s.forward} unit={unit} />
+              <Viewer3D skinUrl={`${API}/api/models/${model.id}/preview.stl?v=2`} skinMatrix={(pickPlaced || placed).matrix}
+                dims={(pickPlaced || placed).dims} planes={picking ? null : planes} skinOpacity={picking ? 1 : 0.85}
+                objects={model.objects} goneObjects={goneObjects} pickingObjects={picking} litObject={litObject} onToggleObject={toggleObject}
+                up={s.up} forward={s.forward} unit={unit} />
             )}
             {data && tab === '3d' && (
               <Viewer3D skinUrl={fileUrl('hull.stl')} dims={sum.dims} parts={data.parts} thickness={data.thickness}

@@ -191,6 +191,20 @@ click **Delete mode** on the **Remove sections** card.
 - **Clear** un-marks everything before you apply. After applying, **Restore all** on the Frame
   card brings every section back.
 
+This works from above: a marked bay loses everything in it from floor to top. To leave out a display
+base or stand that sits under part of the model, remove it as an object instead.
+
+### Removing whole objects
+
+Some files hold more than one object, such as a figure and its display base. If yours does, the
+**Model** card shows a **Remove objects** button.
+
+- Click it, then click an object in the preview. It turns red and will be left out; click again to keep it.
+- You can also use the checkboxes on the card. Pointing at a row lights up that object.
+- Click **Done picking**, then generate. The size you set applies to what is left.
+- Changing which objects are removed clears any bays marked in delete mode, because the frame moves.
+- If a base and figure are joined into one object in the file, they can't be separated this way.
+
 ## 11. Measuring
 
 Click **Measure a distance**, then click two points on the model or frame. The distance shows in

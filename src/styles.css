@@ -159,3 +159,7 @@ summary { cursor: pointer; color: #555; font-size: 13px; }
 .field small .bad { color: #c62828; font-weight: 600; }
 .overlays { position: absolute; top: 10px; left: 12px; z-index: 2; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #374151; background: rgba(255,255,255,.88); padding: 6px 10px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .overlays label { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+.objects { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.objlist { align-self: stretch; max-height: 220px; overflow: auto; font-size: 13px; }
+.objlist .row:hover { background: #fff3e6; }
+.objlist .row.gone { color: #d62828; text-decoration: line-through; }
